@@ -128,7 +128,7 @@ public final class MetalRenderer: NSObject, MTKViewDelegate {
 
         let sprites = snapshot.sprites
         if let cellPipeline, !sprites.isEmpty {
-            var gpu = sprites.map {
+            let gpu = sprites.map {
                 SpriteInstanceGPU(
                     position: $0.position,
                     radius: $0.radius,

@@ -28,7 +28,8 @@ final class BattleSession: ObservableObject {
         let unlocked = UserDefaults.standard.integer(forKey: Self.progressKey)
         let start = min(max(0, unlocked), CampaignLevel.totalLevels - 1)
         simulation = Simulation(levelIndex: start)
-        showTutorial = start == 0
+        // Always show a brief continue/start card so progress is obvious.
+        showTutorial = true
     }
 
     var state: SimState { simulation.state }

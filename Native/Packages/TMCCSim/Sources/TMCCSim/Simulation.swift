@@ -9,6 +9,9 @@ public final class Simulation: @unchecked Sendable {
     private var levelConfig = CampaignLevel.level(at: 0)
     /// Cached once per `step` so targeted LNPs don't recompute O(n²) each.
     private var cachedDenseCluster: SIMD2<Float>?
+    /// Claimed B-cell targets for CAR-T hunt, rebuilt once per entity pass.
+    private var claimedTargets: Set<UInt32> = []
+    private var entityIndexByID: [UInt32: Int] = [:]
 
     public init(levelIndex: Int = 0) {
         self.state = SimState()
@@ -402,6 +405,16 @@ public final class Simulation: @unchecked Sendable {
         let w = state.worldSize
         let tmcc = Float(state.tmccLevel)
 
+        // Rebuild indices once per frame for O(1) lookups during hunt.
+        entityIndexByID.removeAll(keepingCapacity: true)
+        claimedTargets.removeAll(keepingCapacity: true)
+        for (i, e) in state.entities.enumerated() where e.isAlive {
+            entityIndexByID[e.id] = i
+            if e.kind == .carT, let tid = e.targetID {
+                claimedTargets.insert(tid)
+            }
+        }
+
         for i in state.entities.indices {
             guard state.entities[i].isAlive else { continue }
             state.entities[i].age += dt
@@ -438,6 +451,9 @@ public final class Simulation: @unchecked Sendable {
         }
 
         for i in state.entities.indices where state.entities[i].kind == .carT && !state.entities[i].isAlive {
+            if let tid = state.entities[i].targetID {
+                claimedTargets.remove(tid)
+            }
             state.entities[i].targetID = nil
         }
     }
@@ -455,7 +471,8 @@ public final class Simulation: @unchecked Sendable {
         }
 
         if let tid = hunter.targetID,
-           let ti = state.entities.firstIndex(where: { $0.id == tid && $0.isAlive }) {
+           let ti = entityIndexByID[tid],
+           state.entities[ti].isAlive {
             let target = state.entities[ti]
             let delta = target.position - hunter.position
             let dist = simd_length(delta)
@@ -465,6 +482,7 @@ public final class Simulation: @unchecked Sendable {
             }
             if dist < hunter.radius + target.radius {
                 state.entities[ti].life = 0
+                claimedTargets.remove(tid)
                 spawnSparks(at: target.position, colorHint: .bCell)
                 hunter.killCount += 1
                 state.totalKills += 1
@@ -477,6 +495,7 @@ public final class Simulation: @unchecked Sendable {
                     hunter.life = 0
                     spawnSparks(at: hunter.position, colorHint: .carT)
                 } else {
+                    claimedTargets.remove(tid)
                     hunter.targetID = nil
                 }
             }
@@ -487,40 +506,41 @@ public final class Simulation: @unchecked Sendable {
     }
 
     private func isValidTarget(_ id: UInt32?) -> Bool {
-        guard let id else { return false }
-        return state.entities.contains { $0.id == id && $0.kind == .bCell && $0.isAlive }
+        guard let id, let ti = entityIndexByID[id] else { return false }
+        let e = state.entities[ti]
+        return e.kind == .bCell && e.isAlive
     }
 
     private func findTarget(for hunter: Entity) -> UInt32? {
         var bestUntargeted: (UInt32, Float)?
         var bestSteal: (UInt32, Float)?
-        let claimed = Set(state.entities.compactMap { e -> UInt32? in
-            guard e.kind == .carT, e.isAlive, e.id != hunter.id else { return nil }
-            return e.targetID
-        })
 
         for b in state.entities where b.kind == .bCell && b.isAlive {
             let dist = simd_distance(hunter.position, b.position)
-            if !claimed.contains(b.id) {
+            if !claimedTargets.contains(b.id) {
                 if bestUntargeted == nil || dist < bestUntargeted!.1 {
                     bestUntargeted = (b.id, dist)
                 }
-            } else if let other = state.entities.first(where: {
-                $0.kind == .carT && $0.isAlive && $0.targetID == b.id && $0.id != hunter.id
-            }) {
-                let otherDist = simd_distance(other.position, b.position)
-                if dist < otherDist * 0.5, bestSteal == nil || dist < bestSteal!.1 {
+            } else if bestSteal == nil || dist < bestSteal!.1 {
+                // Cheap steal check: only consider if clearly closer than typical claim range.
+                if dist < 90 {
                     bestSteal = (b.id, dist)
                 }
             }
         }
-        if let pick = bestUntargeted?.0 { return pick }
+        if let pick = bestUntargeted?.0 {
+            claimedTargets.insert(pick)
+            return pick
+        }
         if let steal = bestSteal?.0 {
-            if let oi = state.entities.firstIndex(where: {
-                $0.kind == .carT && $0.isAlive && $0.targetID == steal && $0.id != hunter.id
-            }) {
-                state.entities[oi].targetID = nil
+            // Release previous claim holder if still pointing here.
+            for i in state.entities.indices where state.entities[i].kind == .carT
+                && state.entities[i].isAlive
+                && state.entities[i].id != hunter.id
+                && state.entities[i].targetID == steal {
+                state.entities[i].targetID = nil
             }
+            claimedTargets.insert(steal)
             return steal
         }
         return nil

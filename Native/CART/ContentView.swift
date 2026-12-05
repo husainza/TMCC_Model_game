@@ -56,10 +56,10 @@ struct ContentView: View {
     }
 
     private var topBar: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
                 Text("CAR-T")
-                    .font(.system(size: 28, weight: .heavy, design: .rounded))
+                    .font(.system(size: 22, weight: .heavy, design: .rounded))
                     .foregroundStyle(
                         LinearGradient(
                             colors: [Color(red: 0.35, green: 0.95, blue: 0.85), Color(red: 0.2, green: 0.7, blue: 1)],
@@ -67,56 +67,42 @@ struct ContentView: View {
                             endPoint: .trailing
                         )
                     )
-                Spacer()
-                HStack(spacing: 6) {
-                    Text(session.state.stageLabel)
-                        .font(.caption.weight(.black))
-                        .foregroundStyle(.black)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(
-                            LinearGradient(
-                                colors: session.state.isWorldBoss
-                                    ? [Color.orange, Color.yellow]
-                                    : [Color(red: 0.3, green: 0.95, blue: 0.75), Color.cyan],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            ),
-                            in: Capsule()
-                        )
-                    Text("World \(session.state.worldIndex + 1)/8")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(.white.opacity(0.8))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(Color.white.opacity(0.1), in: Capsule())
+                // Compact Mario-style world map strip (8 worlds × current stage dots)
+                HStack(spacing: 3) {
+                    ForEach(0..<8, id: \.self) { w in
+                        RoundedRectangle(cornerRadius: 2, style: .continuous)
+                            .fill(worldMapFill(w))
+                            .frame(width: 10, height: w == session.state.worldIndex ? 10 : 6)
+                    }
+                }
+                Spacer(minLength: 4)
+                Text(session.state.stageLabel)
+                    .font(.caption2.weight(.black))
+                    .foregroundStyle(.black)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(
+                        LinearGradient(
+                            colors: session.state.isWorldBoss
+                                ? [Color.orange, Color.yellow]
+                                : [Color(red: 0.3, green: 0.95, blue: 0.75), Color.cyan],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        ),
+                        in: Capsule()
+                    )
+                HStack(spacing: 4) {
+                    ForEach(0..<4, id: \.self) { i in
+                        Circle()
+                            .fill(i <= session.state.levelInWorld
+                                  ? (i == 3 ? Color.orange : Color(red: 0.3, green: 0.95, blue: 0.7))
+                                  : Color.white.opacity(0.2))
+                            .frame(width: i == 3 ? 8 : 6, height: i == 3 ? 8 : 6)
+                    }
                 }
             }
 
-            Text(session.state.levelName)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.white.opacity(0.85))
-            // Mario-style 4-dot stage progress in current world
             HStack(spacing: 6) {
-                ForEach(0..<4, id: \.self) { i in
-                    Circle()
-                        .fill(i <= session.state.levelInWorld
-                              ? (i == 3 ? Color.orange : Color(red: 0.3, green: 0.95, blue: 0.7))
-                              : Color.white.opacity(0.2))
-                        .frame(width: i == 3 ? 12 : 8, height: i == 3 ? 12 : 8)
-                        .overlay {
-                            if i == session.state.levelInWorld {
-                                Circle().stroke(Color.white.opacity(0.9), lineWidth: 1.5)
-                            }
-                        }
-                }
-                Text(session.state.isWorldBoss ? "BOSS" : "Stage \(session.state.levelInWorld + 1)")
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(.white.opacity(0.55))
-                Spacer()
-            }
-
-            HStack(spacing: 8) {
                 metric("Time", value: timeString(session.state.timeRemaining), accent: session.state.timeRemaining < 20 ? .orange : .white)
                 metric("mRNA", value: "\(Int(session.state.mRNA))", accent: Color(red: 0.2, green: 0.95, blue: 0.55))
                 metric("CAR-T", value: "\(session.state.carTCount)", accent: Color(red: 0.3, green: 0.85, blue: 1))
@@ -124,22 +110,31 @@ struct ContentView: View {
                 metric("TMCC", value: session.tmccBand.label, accent: tmccColor)
             }
 
-            // Evolving pressure + pulse meters
-            VStack(spacing: 6) {
+            HStack(spacing: 8) {
                 labeledBar("Pressure", value: session.state.pressureMeter, tint: Color(red: 1, green: 0.4, blue: 0.25))
+                labeledBar("mRNA", value: min(1, session.state.mRNA / session.state.maxMRNA), tint: Color(red: 0.2, green: 0.95, blue: 0.55))
                 if session.state.pulseActive {
                     labeledBar(
-                        "Pulse window",
+                        "Pulse",
                         value: session.state.pulseTimeRemaining / max(0.1, session.state.pulseWindowDuration),
                         tint: Color(red: 0.3, green: 1, blue: 0.55)
                     )
                 }
-                ProgressView(value: min(1, session.state.mRNA / session.state.maxMRNA))
-                    .tint(Color(red: 0.2, green: 0.95, blue: 0.55))
             }
         }
-        .padding(14)
-        .background(.ultraThinMaterial.opacity(0.92), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(.ultraThinMaterial.opacity(0.88), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    private func worldMapFill(_ world: Int) -> Color {
+        if world < session.state.worldIndex {
+            return Color(red: 0.3, green: 0.95, blue: 0.7).opacity(0.9)
+        }
+        if world == session.state.worldIndex {
+            return session.state.isWorldBoss ? Color.orange : Color.cyan
+        }
+        return Color.white.opacity(0.18)
     }
 
     private var pulseBanner: some View {
@@ -279,12 +274,12 @@ struct ContentView: View {
             Text("CAR-T Run")
                 .font(.system(size: 34, weight: .heavy, design: .rounded))
                 .foregroundStyle(.white)
-            Text("8 worlds · 4 stages each (32 total).\nWorld 1 is easy — World 8 is brutal.\nHit timed DEPLOY PULSES.\nTargeted LNPs unlock in World 3.\nStage 4 of every world is a boss.")
+            Text(tutorialBody)
                 .font(.callout)
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.white.opacity(0.85))
                 .padding(.horizontal)
-            Button("Start World 1") {
+            Button(tutorialCTA) {
                 session.showTutorial = false
             }
             .buttonStyle(.borderedProminent)
@@ -293,6 +288,18 @@ struct ContentView: View {
         .padding(28)
         .background(.black.opacity(0.78), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .padding(24)
+    }
+
+    private var tutorialBody: String {
+        let base = "8 worlds · 4 stages each (32 total).\nHit timed DEPLOY PULSES.\nTargeted LNPs unlock in World 3.\nStage 4 of every world is a boss."
+        if session.state.levelIndex > 0 {
+            return "Continue \(session.state.stageLabel) — \(session.state.levelName)\n\n\(base)"
+        }
+        return "World 1 is easy — World 8 is brutal.\n\(base)"
+    }
+
+    private var tutorialCTA: String {
+        session.state.levelIndex > 0 ? "Continue \(session.state.stageLabel)" : "Start World 1"
     }
 
     private var endOverlay: some View {
