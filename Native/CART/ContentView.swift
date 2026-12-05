@@ -22,31 +22,46 @@ struct ContentView: View {
 
                 VStack(spacing: 0) {
                     compactChrome
+                    objectiveChip
+                        .padding(.top, 6)
                     Color.clear
                         .contentShape(Rectangle())
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .onTapGesture {
-                            guard !session.showBoarding, !session.showSettings else { return }
+                            guard !session.showBoarding || session.boardingBeat.requiresDeploy
+                                    || session.boardingBeat == .hunt
+                                    || session.boardingBeat == .winDemo else { return }
+                            guard !session.showSettings, !session.showCampaignMap else { return }
                             session.deploy()
                         }
+                    if let juice = session.juiceFlash {
+                        Text(juice)
+                            .font(.system(size: 22, weight: .black, design: .rounded))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 6)
+                            .background(Color.black.opacity(0.45), in: Capsule())
+                            .transition(.scale.combined(with: .opacity))
+                            .padding(.bottom, 8)
+                            .allowsHitTesting(false)
+                    }
                     compactControls
                 }
                 .padding(.horizontal, 14)
                 .padding(.top, max(8, inset.top + 2))
                 .padding(.bottom, max(8, inset.bottom + 2))
 
-                if session.showBoarding {
-                    boardingOverlay
-                }
-                if session.showSettings {
-                    settingsOverlay
-                }
-                if session.state.phase == .won || session.state.phase == .lost {
+                if session.showBoarding { boardingOverlay }
+                if session.showSettings { settingsOverlay }
+                if session.showCampaignMap { campaignMapOverlay }
+                if session.showTargetedUnlock { targetedUnlockOverlay }
+                if session.state.phase == .won || session.state.phase == .lost, !session.showBoarding {
                     endOverlay
                 }
                 if session.state.isPaused,
                    !session.showBoarding,
                    !session.showSettings,
+                   !session.showCampaignMap,
                    session.state.phase != .won,
                    session.state.phase != .lost {
                     pauseOverlay
@@ -59,7 +74,6 @@ struct ContentView: View {
         .preferredColorScheme(.dark)
         .onAppear {
             session.start()
-            // Apply persisted mute flags to audio engine
             session.audio.setMusicMuted(session.musicMuted)
             session.audio.setSfxMuted(session.sfxMuted)
         }
@@ -71,70 +85,105 @@ struct ContentView: View {
 #endif
         .animation(.easeOut(duration: 0.18), value: session.state.pulseActive)
         .animation(.easeOut(duration: 0.2), value: session.state.phase)
+        .animation(.spring(response: 0.28), value: session.juiceFlash)
         .animation(.easeOut(duration: 0.2), value: session.showBoarding)
-        .animation(.easeOut(duration: 0.2), value: session.boardingPage)
+        .animation(.easeOut(duration: 0.2), value: session.boardingBeat)
         .animation(.easeOut(duration: 0.2), value: session.showSettings)
+        .animation(.easeOut(duration: 0.2), value: session.showCampaignMap)
     }
 
-    // MARK: - Chrome
+    // MARK: - Combat HUD
 
     private var compactChrome: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             Text(session.state.stageLabel)
                 .font(.system(size: 13, weight: .heavy, design: .rounded))
-                .foregroundStyle(.white.opacity(0.9))
+                .foregroundStyle(.white.opacity(0.92))
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
                 .background(Color.black.opacity(0.45), in: Capsule())
 
-            HStack(spacing: 3) {
-                ForEach(0..<4, id: \.self) { i in
-                    Circle()
-                        .fill(i <= session.state.levelInWorld
-                              ? (i == 3 ? orangeOrb : cyanOrb)
-                              : Color.white.opacity(0.2))
-                        .frame(width: 5, height: 5)
-                }
+            if session.state.isWorldBoss {
+                Text("BOSS")
+                    .font(.system(size: 10, weight: .black))
+                    .foregroundStyle(.black)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 4)
+                    .background(orangeOrb, in: Capsule())
             }
 
             Spacer(minLength: 0)
 
             Text(timeString(session.state.timeRemaining))
-                .font(.system(size: 13, weight: .semibold, design: .rounded).monospacedDigit())
-                .foregroundStyle(session.state.timeRemaining < 20 ? orangeOrb : .white.opacity(0.85))
+                .font(.system(size: 15, weight: .bold, design: .rounded).monospacedDigit())
+                .foregroundStyle(session.state.timeRemaining < 20 ? orangeOrb : .white)
+
+            // Pulse ring telegraph
+            ZStack {
+                Circle()
+                    .stroke(Color.white.opacity(0.15), lineWidth: 3)
+                    .frame(width: 22, height: 22)
+                if session.state.pulseActive {
+                    Circle()
+                        .trim(from: 0, to: CGFloat(session.state.pulseTimeRemaining / max(0.1, session.state.pulseWindowDuration)))
+                        .stroke(greenOrb, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                        .frame(width: 22, height: 22)
+                        .shadow(color: .green.opacity(0.7), radius: 4)
+                }
+            }
 
             ProgressView(value: min(1, session.state.mRNA / max(1, session.state.maxMRNA)))
                 .tint(greenOrb)
-                .frame(width: 56)
+                .frame(width: 48)
 
-            if session.state.pulseActive {
-                Circle()
-                    .fill(greenOrb)
-                    .frame(width: 10, height: 10)
-                    .shadow(color: .green.opacity(0.8), radius: 6)
+            Button(action: session.togglePause) {
+                Image(systemName: session.state.isPaused ? "play.fill" : "pause.fill")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(.white.opacity(0.9))
+                    .frame(width: 30, height: 30)
+                    .background(Color.black.opacity(0.4), in: Circle())
             }
+            .buttonStyle(.plain)
 
             Button(action: session.openSettings) {
                 Image(systemName: "gearshape.fill")
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.85))
-                    .frame(width: 32, height: 32)
+                    .frame(width: 30, height: 30)
                     .background(Color.black.opacity(0.4), in: Circle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Settings")
         }
-        .padding(.horizontal, 4)
-        .padding(.vertical, 2)
+    }
+
+    private var objectiveChip: some View {
+        HStack(spacing: 8) {
+            Circle().fill(redOrb).frame(width: 8, height: 8)
+            Text("Clear B-cells")
+                .font(.caption.weight(.bold))
+                .foregroundStyle(.white.opacity(0.85))
+            Text("\(session.state.bCellCount)")
+                .font(.caption.monospacedDigit().weight(.heavy))
+                .foregroundStyle(redOrb)
+            if session.state.tmccLevel > 0.55 {
+                Text("TMCC")
+                    .font(.caption2.weight(.black))
+                    .foregroundStyle(orangeOrb)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(Color.black.opacity(0.4), in: Capsule())
+        .opacity(session.showBoarding && session.boardingBeat == .brand ? 0 : 1)
     }
 
     private var compactControls: some View {
         HStack(spacing: 12) {
             HStack(spacing: 8) {
                 ForEach(session.state.availableDoses, id: \.self) { type in
-                    Button {
-                        session.setDoseType(type)
-                    } label: {
+                    Button { session.setDoseType(type) } label: {
                         Circle()
                             .fill(doseOrbColor(type))
                             .frame(width: session.state.doseType == type ? 28 : 22,
@@ -160,20 +209,19 @@ struct ContentView: View {
                 in: 10...min(700, max(10, session.state.maxMRNA))
             )
             .tint(session.state.doseType == .targetedLNP ? orangeOrb : greenOrb)
-            .frame(maxWidth: 120)
+            .frame(maxWidth: 110)
 
             Button(action: session.deploy) {
                 ZStack {
                     Circle()
-                        .fill(
-                            LinearGradient(
-                                colors: deployColors,
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
+                        .fill(LinearGradient(colors: deployColors, startPoint: .topLeading, endPoint: .bottomTrailing))
                         .frame(width: 64, height: 64)
                         .shadow(color: deployColors[0].opacity(session.canDeploy ? 0.55 : 0.15), radius: 12)
+                    if session.state.pulseActive {
+                        Circle()
+                            .stroke(Color.white.opacity(0.9), lineWidth: 3)
+                            .frame(width: 70, height: 70)
+                    }
                     Image(systemName: session.state.pulseActive ? "bolt.circle.fill" : "bolt.fill")
                         .font(.system(size: 26, weight: .bold))
                         .foregroundStyle(.black.opacity(session.canDeploy ? 0.85 : 0.35))
@@ -187,20 +235,16 @@ struct ContentView: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
         .background(Color.black.opacity(0.35), in: Capsule())
-        .opacity(session.showBoarding || session.showSettings ? 0.35 : 1)
-        .allowsHitTesting(!session.showBoarding && !session.showSettings)
+        .opacity(session.showSettings || session.showCampaignMap ? 0.3 : 1)
+        .allowsHitTesting(!session.showSettings && !session.showCampaignMap)
     }
 
     private var deployColors: [Color] {
         guard session.canDeploy else {
             return [Color.gray.opacity(0.45), Color.gray.opacity(0.35)]
         }
-        if session.state.pulseActive {
-            return [greenOrb, Color.yellow]
-        }
-        if session.state.doseType == .targetedLNP {
-            return [orangeOrb, Color.yellow]
-        }
+        if session.state.pulseActive { return [greenOrb, Color.yellow] }
+        if session.state.doseType == .targetedLNP { return [orangeOrb, Color.yellow] }
         return [greenOrb, cyanOrb]
     }
 
@@ -211,126 +255,83 @@ struct ContentView: View {
         }
     }
 
-    // MARK: - Boarding (one lesson per page)
+    // MARK: - Interactive boarding
 
     private var boardingOverlay: some View {
-        ZStack {
-            Color.black.opacity(0.62).ignoresSafeArea()
-            VStack(spacing: 18) {
-                Text("CAR-T")
-                    .font(.system(size: 32, weight: .heavy, design: .rounded))
+        VStack {
+            Spacer()
+            VStack(spacing: 14) {
+                Text(session.boardingBeat.title)
+                    .font(.title2.weight(.bold))
                     .foregroundStyle(.white)
+                Text(session.boardingBeat.prompt)
+                    .font(.callout)
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(.white.opacity(0.85))
+                    .padding(.horizontal, 8)
 
-                boardingPageContent
-                    .frame(minHeight: 120)
+                if session.boardingBeat == .brand || session.boardingBeat == .mapIntro {
+                    HStack(spacing: 14) {
+                        legendDot(redOrb, "B")
+                        legendDot(greenOrb, "LNP")
+                        legendDot(orangeOrb, "T-LNP")
+                        legendDot(cyanOrb, "CAR-T")
+                    }
+                }
+
+                if session.boardingBeat.requiresDeploy {
+                    Text("Deploy to continue")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(greenOrb)
+                }
 
                 HStack(spacing: 6) {
-                    ForEach(0..<BattleSession.boardingPageCount, id: \.self) { i in
+                    ForEach(BoardingBeat.allCases, id: \.rawValue) { beat in
                         Capsule()
-                            .fill(i == session.boardingPage ? cyanOrb : Color.white.opacity(0.25))
-                            .frame(width: i == session.boardingPage ? 18 : 8, height: 6)
+                            .fill(beat == session.boardingBeat ? cyanOrb : Color.white.opacity(0.22))
+                            .frame(width: beat == session.boardingBeat ? 16 : 7, height: 6)
                     }
                 }
 
                 HStack(spacing: 12) {
-                    if session.boardingPage > 0 {
-                        Button("Back") {
-                            session.boardingPage = max(0, session.boardingPage - 1)
+                    if !session.boardingBeat.requiresDeploy {
+                        Button(session.boardingBeat == .mapIntro ? "Open map" : "Continue") {
+                            session.advanceBoarding()
                         }
-                        .buttonStyle(.bordered)
-                    }
-                    Button(session.boardingPage + 1 >= BattleSession.boardingPageCount ? "Play" : "Next") {
-                        session.advanceBoarding()
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Color(red: 0.2, green: 0.85, blue: 0.75))
-                }
-
-                Button("Skip") {
-                    session.skipBoarding()
-                }
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.white.opacity(0.55))
-            }
-            .padding(28)
-            .background(.black.opacity(0.82), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .padding(24)
-        }
-    }
-
-    @ViewBuilder
-    private var boardingPageContent: some View {
-        switch session.boardingPage {
-        case 0:
-            VStack(spacing: 12) {
-                Text("Goal")
-                    .font(.headline.weight(.bold))
-                    .foregroundStyle(.white.opacity(0.55))
-                Text("Clear every red orb before time runs out.")
-                    .font(.title3.weight(.semibold))
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(.white)
-                legendDot(redOrb, "B-cell — clear these")
-            }
-        case 1:
-            VStack(spacing: 12) {
-                Text("Deploy")
-                    .font(.headline.weight(.bold))
-                    .foregroundStyle(.white.opacity(0.55))
-                Text("Tap the field or the bolt to launch green LNPs.")
-                    .font(.title3.weight(.semibold))
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(.white)
-                HStack(spacing: 18) {
-                    legendDot(greenOrb, "LNP")
-                    Image(systemName: "arrow.right")
+                        .buttonStyle(.borderedProminent)
+                        .tint(Color(red: 0.2, green: 0.85, blue: 0.75))
+                    } else {
+                        // Escape hatch if pulse teaching stalls
+                        Button("I deployed — next") {
+                            session.advanceBoarding()
+                        }
+                        .font(.caption.weight(.semibold))
                         .foregroundStyle(.white.opacity(0.5))
-                    legendDot(cyanOrb, "CAR-T hunts red")
+                    }
+                    Button("Skip") { session.skipBoarding() }
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.55))
                 }
             }
-        case 2:
-            VStack(spacing: 12) {
-                Text("Pulse")
-                    .font(.headline.weight(.bold))
-                    .foregroundStyle(.white.opacity(0.55))
-                Text("When the bolt glows green — hit it for a bonus deploy.")
-                    .font(.title3.weight(.semibold))
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(.white)
-                Image(systemName: "bolt.circle.fill")
-                    .font(.system(size: 44))
-                    .foregroundStyle(greenOrb)
-                    .shadow(color: .green.opacity(0.7), radius: 12)
-            }
-        default:
-            VStack(spacing: 14) {
-                Text("Orbs")
-                    .font(.headline.weight(.bold))
-                    .foregroundStyle(.white.opacity(0.55))
-                HStack(spacing: 16) {
-                    legendDot(redOrb, "B")
-                    legendDot(greenOrb, "LNP")
-                    legendDot(orangeOrb, "T-LNP")
-                    legendDot(cyanOrb, "CAR-T")
-                }
-                Text("8 worlds · 4 stages each. Stage 4 is a boss.")
-                    .font(.callout)
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(.white.opacity(0.75))
-            }
+            .padding(22)
+            .frame(maxWidth: 420)
+            .background(.black.opacity(0.78), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .padding(.horizontal, 20)
+            .padding(.bottom, 100)
         }
+        .background(
+            // Dim top only so playfield stays visible for teach-by-doing
+            LinearGradient(colors: [Color.black.opacity(0.55), Color.black.opacity(0.15), .clear],
+                           startPoint: .bottom, endPoint: .top)
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+        )
     }
 
     private func legendDot(_ color: Color, _ label: String) -> some View {
-        VStack(spacing: 6) {
-            Circle()
-                .fill(color)
-                .frame(width: 22, height: 22)
-                .shadow(color: color.opacity(0.65), radius: 8)
-            Text(label)
-                .font(.caption2.weight(.bold))
-                .foregroundStyle(.white.opacity(0.75))
-                .multilineTextAlignment(.center)
+        VStack(spacing: 5) {
+            Circle().fill(color).frame(width: 18, height: 18).shadow(color: color.opacity(0.6), radius: 6)
+            Text(label).font(.caption2.weight(.bold)).foregroundStyle(.white.opacity(0.7))
         }
     }
 
@@ -338,56 +339,231 @@ struct ContentView: View {
 
     private var settingsOverlay: some View {
         ZStack {
-            Color.black.opacity(0.55)
-                .ignoresSafeArea()
-                .onTapGesture { session.closeSettings() }
-            VStack(alignment: .leading, spacing: 16) {
-                HStack {
-                    Text("Settings")
-                        .font(.title2.weight(.bold))
-                        .foregroundStyle(.white)
-                    Spacer()
-                    Button(action: session.closeSettings) {
-                        Image(systemName: "xmark")
-                            .foregroundStyle(.white.opacity(0.8))
-                            .frame(width: 32, height: 32)
-                            .background(Color.white.opacity(0.12), in: Circle())
+            Color.black.opacity(0.55).ignoresSafeArea().onTapGesture { session.closeSettings() }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack {
+                        Text("Settings")
+                            .font(.title2.weight(.bold))
+                            .foregroundStyle(.white)
+                        Spacer()
+                        Button(action: session.closeSettings) {
+                            Image(systemName: "xmark")
+                                .foregroundStyle(.white.opacity(0.8))
+                                .frame(width: 32, height: 32)
+                                .background(Color.white.opacity(0.12), in: Circle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    groupLabel("Audio")
+                    Toggle(isOn: $session.musicMuted) {
+                        Label("Mute music", systemImage: "speaker.slash.fill").foregroundStyle(.white)
+                    }.tint(cyanOrb)
+                    Toggle(isOn: $session.sfxMuted) {
+                        Label("Mute sound effects", systemImage: "waveform").foregroundStyle(.white)
+                    }.tint(cyanOrb)
+
+                    groupLabel("Feedback")
+                    Toggle(isOn: $session.hapticsEnabled) {
+                        Label("Haptics", systemImage: "hand.tap.fill").foregroundStyle(.white)
+                    }.tint(cyanOrb)
+                    Toggle(isOn: $session.reduceMotionOverride) {
+                        Label("Reduce motion", systemImage: "figure.walk.motion").foregroundStyle(.white)
+                    }.tint(cyanOrb)
+
+                    groupLabel("Graphics")
+                    Picker("Quality", selection: $session.qualityTier) {
+                        Text("Low").tag(0)
+                        Text("Med").tag(1)
+                        Text("High").tag(2)
+                    }
+                    .pickerStyle(.segmented)
+
+                    groupLabel("Help")
+                    settingsButton("How to play", icon: "questionmark.circle") { session.reshowBoarding() }
+                    settingsButton("How to win", icon: "flag.checkered") { session.showHowToWin = true }
+                    settingsButton("Controls", icon: "gamecontroller") { session.showControlsSheet.toggle() }
+                    settingsButton("World map", icon: "map") { session.closeSettings(); session.openMap() }
+
+                    if session.showHowToWin {
+                        Text("Win by clearing every red B-cell orb before the timer hits zero. Lose if time expires or red orbs rebound past the fail line. Hit green pulses for stronger deploys.")
+                            .font(.footnote)
+                            .foregroundStyle(.white.opacity(0.75))
+                            .padding(10)
+                            .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+                    }
+                    if session.showControlsSheet {
+                        Text(controlsCopy)
+                            .font(.footnote)
+                            .foregroundStyle(.white.opacity(0.75))
+                            .padding(10)
+                            .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+                    }
+
+                    groupLabel("Campaign")
+                    Button(role: .destructive) { session.resetProgress() } label: {
+                        Label("Reset progress", systemImage: "arrow.counterclockwise")
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.vertical, 8)
+                    }
+                    .buttonStyle(.bordered)
+
+                    Text(session.appVersionLabel)
+                        .font(.caption2)
+                        .foregroundStyle(.white.opacity(0.45))
+                        .padding(.top, 8)
+                }
+                .padding(22)
+            }
+            .frame(maxWidth: 440, maxHeight: 560)
+            .background(.black.opacity(0.9), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .padding(24)
+        }
+    }
+
+    private func groupLabel(_ text: String) -> some View {
+        Text(text.uppercased())
+            .font(.caption.weight(.bold))
+            .foregroundStyle(.white.opacity(0.45))
+            .padding(.top, 6)
+    }
+
+    private func settingsButton(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: icon)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 8)
+        }
+        .buttonStyle(.bordered)
+        .foregroundStyle(.white)
+    }
+
+    private var controlsCopy: String {
+#if os(macOS)
+        "Space / click field — Deploy\nT — cycle dose type\nP — pause\nR — restart\nController A — deploy · Menu — pause"
+#else
+        "Tap field or bolt — Deploy\nGreen/orange orbs — dose type\nSlider — dose size\nGear — settings"
+#endif
+    }
+
+    // MARK: - Campaign map
+
+    private var campaignMapOverlay: some View {
+        ZStack {
+            Color.black.opacity(0.7).ignoresSafeArea()
+            VStack(spacing: 16) {
+                Text("Campaign")
+                    .font(.title2.weight(.bold))
+                    .foregroundStyle(.white)
+                Text(session.maxUnlockedLevel > 0
+                      ? "Continue \(CampaignLevel.level(at: session.maxUnlockedLevel).stageLabel)"
+                      : "World 1 — begin")
+                    .font(.callout)
+                    .foregroundStyle(.white.opacity(0.7))
+
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        ForEach(0..<8, id: \.self) { world in
+                            worldRow(world)
+                        }
+                    }
+                    .padding(.horizontal, 4)
+                }
+                .frame(maxHeight: 360)
+
+                HStack(spacing: 12) {
+                    Button("Close") { session.closeMap() }
+                        .buttonStyle(.bordered)
+                    Button("Play") {
+                        session.jumpToLevel(session.maxUnlockedLevel)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Color(red: 0.2, green: 0.85, blue: 0.75))
+                }
+            }
+            .padding(22)
+            .frame(maxWidth: 420)
+            .background(.black.opacity(0.9), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .padding(20)
+        }
+    }
+
+    @ViewBuilder
+    private func worldRow(_ world: Int) -> some View {
+        let unlocked = session.maxUnlockedLevel
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(CampaignWorld.worlds[world].name.components(separatedBy: " — ").first ?? "World \(world + 1)")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(world * 4 <= unlocked ? .white : .white.opacity(0.35))
+                if world == 2 {
+                    Text("T-LNP")
+                        .font(.caption2.weight(.black))
+                        .foregroundStyle(.black)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(orangeOrb, in: Capsule())
+                }
+            }
+            HStack(spacing: 8) {
+                ForEach(0..<4, id: \.self) { stage in
+                    let idx = world * 4 + stage
+                    let cleared = idx < unlocked
+                    let current = idx == unlocked || (unlocked == 0 && idx == 0)
+                    let locked = idx > unlocked
+                    Button {
+                        if !locked { session.jumpToLevel(idx) }
+                    } label: {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(locked ? Color.white.opacity(0.08)
+                                      : (stage == 3 ? orangeOrb.opacity(0.85) : cyanOrb.opacity(cleared ? 0.7 : 0.35)))
+                                .frame(width: 56, height: 36)
+                            if stage == 3 {
+                                Text("BOSS")
+                                    .font(.system(size: 9, weight: .black))
+                                    .foregroundStyle(locked ? .white.opacity(0.3) : .black)
+                            } else {
+                                Text("\(stage + 1)")
+                                    .font(.caption.weight(.bold))
+                                    .foregroundStyle(locked ? .white.opacity(0.3) : .black.opacity(0.8))
+                            }
+                            if current {
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .stroke(Color.white, lineWidth: 2)
+                                    .frame(width: 56, height: 36)
+                            }
+                        }
                     }
                     .buttonStyle(.plain)
+                    .disabled(locked)
                 }
-
-                Toggle(isOn: $session.musicMuted) {
-                    Label("Mute music", systemImage: "speaker.slash.fill")
-                        .foregroundStyle(.white)
-                }
-                .tint(cyanOrb)
-
-                Toggle(isOn: $session.sfxMuted) {
-                    Label("Mute sound effects", systemImage: "waveform")
-                        .foregroundStyle(.white)
-                }
-                .tint(cyanOrb)
-
-                Button {
-                    session.reshowBoarding()
-                } label: {
-                    Label("How to play", systemImage: "questionmark.circle")
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.vertical, 10)
-                }
-                .buttonStyle(.bordered)
-                .foregroundStyle(.white)
-
-                Button(role: .destructive) {
-                    session.resetProgress()
-                } label: {
-                    Label("Reset campaign progress", systemImage: "arrow.counterclockwise")
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.vertical, 10)
-                }
-                .buttonStyle(.bordered)
             }
-            .padding(24)
+        }
+    }
+
+    // MARK: - Targeted unlock
+
+    private var targetedUnlockOverlay: some View {
+        ZStack {
+            Color.black.opacity(0.6).ignoresSafeArea()
+            VStack(spacing: 16) {
+                Circle().fill(orangeOrb).frame(width: 36, height: 36)
+                    .shadow(color: orangeOrb.opacity(0.7), radius: 12)
+                Text("Targeted LNP unlocked")
+                    .font(.title3.weight(.bold))
+                    .foregroundStyle(.white)
+                Text("Orange orbs home toward the densest red swarm. Costs more mRNA — use on tough clusters.")
+                    .font(.callout)
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(.white.opacity(0.85))
+                Button("Got it") { session.dismissTargetedUnlock() }
+                    .buttonStyle(.borderedProminent)
+                    .tint(orangeOrb)
+                    .foregroundStyle(.black)
+            }
+            .padding(28)
             .background(.black.opacity(0.88), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             .padding(28)
         }
@@ -397,70 +573,77 @@ struct ContentView: View {
 
     private var endOverlay: some View {
         ZStack {
-            Color.black.opacity(0.6).ignoresSafeArea()
+            Color.black.opacity(0.62).ignoresSafeArea()
             VStack(spacing: 14) {
-                Text(endTitle)
-                    .font(.system(size: 28, weight: .bold, design: .rounded))
-                    .foregroundStyle(.white)
-                Text(endGoalLine)
+                Text(session.state.phase == .won ? "CLEARED" : "FAILED")
+                    .font(.system(size: 34, weight: .black, design: .rounded))
+                    .foregroundStyle(session.state.phase == .won ? greenOrb : redOrb)
+                Text(endReason)
                     .font(.body.weight(.medium))
                     .multilineTextAlignment(.center)
-                    .foregroundStyle(.white.opacity(0.85))
-                    .padding(.horizontal, 8)
-                Text(session.state.stageLabel)
-                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.9))
+                Text("\(session.state.stageLabel)  ·  \(Int(session.state.score))")
+                    .font(.callout.monospacedDigit())
                     .foregroundStyle(.white.opacity(0.55))
-                HStack(spacing: 12) {
+                HStack(spacing: 10) {
                     Button("Retry", action: session.restartLevel)
                         .buttonStyle(.bordered)
+                    Button("Map") { session.openMap() }
+                        .buttonStyle(.bordered)
                     if session.state.phase == .won {
-                        Button(nextButtonTitle, action: session.continueCampaign)
+                        Button(nextTitle, action: session.continueCampaign)
                             .buttonStyle(.borderedProminent)
                             .tint(Color(red: 0.2, green: 0.85, blue: 0.75))
                     }
                 }
             }
             .padding(28)
-            .background(.black.opacity(0.85), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .background(.black.opacity(0.88), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
             .padding(24)
         }
     }
 
-    private var pauseOverlay: some View {
-        ZStack {
-            Color.black.opacity(0.45)
-                .ignoresSafeArea()
-                .onTapGesture { session.togglePause() }
-            Image(systemName: "pause.fill")
-                .font(.system(size: 40, weight: .bold))
-                .foregroundStyle(.white)
-                .padding(28)
-                .background(.black.opacity(0.55), in: Circle())
-                .allowsHitTesting(false)
-        }
-    }
-
-    private var endTitle: String {
-        if session.state.phase != .won { return "Out of time" }
-        if session.state.levelIndex >= CampaignLevel.totalLevels - 1 { return "Campaign clear" }
-        if session.state.isWorldBoss { return "World clear" }
-        return "Stage clear"
-    }
-
-    private var endGoalLine: String {
+    private var endReason: String {
         if session.state.phase == .won {
-            return "You cleared every red orb. Goal met."
+            return "CAR-T cleared every red orb. Goal met."
         }
-        if session.state.banner?.contains("Burden") == true {
-            return "Red orbs flooded back. Clear them all to win."
+        switch session.state.loseReason {
+        case "rebound":
+            return "B-cell rebound — red orbs flooded back. Clear them all to win."
+        case "time":
+            return "Time expired with red orbs still on the field."
+        default:
+            return "Red orbs remain. Clear every one to win."
         }
-        return "Red orbs remain. Clear every one before the clock hits zero."
     }
 
-    private var nextButtonTitle: String {
+    private var nextTitle: String {
         if session.state.levelIndex >= CampaignLevel.totalLevels - 1 { return "Again" }
         if session.state.isWorldBoss { return "Next World" }
         return "Next"
+    }
+
+    private var pauseOverlay: some View {
+        ZStack {
+            Color.black.opacity(0.45).ignoresSafeArea().onTapGesture { session.togglePause() }
+            VStack(spacing: 14) {
+                Image(systemName: "pause.fill")
+                    .font(.system(size: 36, weight: .bold))
+                    .foregroundStyle(.white)
+                HStack(spacing: 12) {
+                    Button("Settings") { session.openSettings() }
+                        .buttonStyle(.bordered)
+                    Button("Map") { session.openMap() }
+                        .buttonStyle(.bordered)
+                    Button("Resume") { session.togglePause() }
+                        .buttonStyle(.borderedProminent)
+                        .tint(cyanOrb)
+                        .foregroundStyle(.black)
+                }
+            }
+            .padding(28)
+            .background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
     }
 
     private func timeString(_ t: Double) -> String {

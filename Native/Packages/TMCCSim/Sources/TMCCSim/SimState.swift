@@ -23,6 +23,8 @@ public struct SimState: Sendable, Equatable {
     public var shake: Float
     public var lastKillTime: Double
     public var banner: String?
+    /// Machine-readable lose reason for UI (`time` / `rebound` / nil).
+    public var loseReason: String?
 
     // Campaign (8 worlds × 4 levels)
     public var levelIndex: Int
@@ -74,6 +76,7 @@ public struct SimState: Sendable, Equatable {
         shake: Float = 0,
         lastKillTime: Double = 0,
         banner: String? = nil,
+        loseReason: String? = nil,
         levelIndex: Int = 0,
         worldIndex: Int = 0,
         levelInWorld: Int = 0,
@@ -118,6 +121,7 @@ public struct SimState: Sendable, Equatable {
         self.shake = shake
         self.lastKillTime = lastKillTime
         self.banner = banner
+        self.loseReason = loseReason
         self.levelIndex = levelIndex
         self.worldIndex = worldIndex
         self.levelInWorld = levelInWorld

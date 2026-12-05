@@ -13,9 +13,48 @@ public final class Simulation: @unchecked Sendable {
     private var claimedTargets: Set<UInt32> = []
     private var entityIndexByID: [UInt32: Int] = [:]
     private var reduceMotion = false
+    private var surgesEnabled = true
+    private var boardingMode = false
 
     public func setReduceMotion(_ enabled: Bool) {
         reduceMotion = enabled
+    }
+
+    /// Soft sandbox for interactive boarding — generous mRNA, forced pulse, no surges.
+    public func beginBoardingSandbox() {
+        boardingMode = true
+        surgesEnabled = false
+        loadLevel(CampaignLevel.level(at: 0))
+        state.mRNA = state.maxMRNA
+        state.timeRemaining = 180
+        state.timeLimit = 180
+        state.nextSurgeAt = 10_000
+        state.pressureMeter = 0
+        state.loseReason = nil
+        // Trim B-cells for a readable teach field
+        let keep = min(18, state.entities.filter { $0.kind == .bCell }.count)
+        var bSeen = 0
+        state.entities.removeAll { e in
+            guard e.kind == .bCell else { return false }
+            bSeen += 1
+            return bSeen > keep
+        }
+        refreshCounts()
+        forcePulseNow(duration: 5)
+    }
+
+    public func endBoardingSandbox(resumeLevel index: Int) {
+        boardingMode = false
+        surgesEnabled = true
+        reset(toLevel: index)
+    }
+
+    public func forcePulseNow(duration: Double = 4) {
+        state.pulseActive = true
+        state.pulseTimeRemaining = duration
+        state.pulseWindowDuration = duration
+        state.nextPulseAt = state.elapsedSeconds + duration + levelConfig.pulsePeriod
+        state.banner = nil
     }
 
     public init(levelIndex: Int = 0) {
@@ -304,6 +343,7 @@ public final class Simulation: @unchecked Sendable {
     }
 
     private func updateSurge(dt: Double) {
+        guard surgesEnabled else { return }
         if state.surgeActive {
             state.surgeTimeRemaining -= dt
             if state.surgeTimeRemaining <= 0 {
@@ -595,6 +635,7 @@ public final class Simulation: @unchecked Sendable {
            state.entities.filter({ $0.kind == .lnp && $0.isAlive }).isEmpty,
            conversionQueue.isEmpty {
             state.phase = .lost
+            state.loseReason = "rebound"
             state.banner = "Burden rebounded — level failed"
         }
     }
@@ -659,11 +700,11 @@ public final class Simulation: @unchecked Sendable {
 
     private func pruneDead() {
         state.entities.removeAll { !$0.isAlive }
-        // Hard-cap sparks so kill spam can't balloon the entity list.
+        let sparkCap = sparkBudget
         var sparkCount = 0
         for e in state.entities where e.kind == .spark { sparkCount += 1 }
-        if sparkCount > 48 {
-            var keep = 48
+        if sparkCount > sparkCap {
+            var keep = sparkCap
             state.entities.removeAll { e in
                 guard e.kind == .spark else { return false }
                 if keep > 0 { keep -= 1; return false }
@@ -672,14 +713,24 @@ public final class Simulation: @unchecked Sendable {
         }
     }
 
+    /// Particle quality tier (0=low, 1=med, 2=high).
+    public private(set) var qualityTier: Int = 2
+    private var sparkBudget: Int { [16, 32, 48][min(2, max(0, qualityTier))] }
+
+    public func setQualityTier(_ tier: Int) {
+        qualityTier = min(2, max(0, tier))
+    }
+
     private func evaluateEndConditions() {
         if state.timeRemaining <= 0 {
             let b = state.entities.filter { $0.kind == .bCell && $0.isAlive }.count
             if b == 0 {
                 state.phase = .won
+                state.loseReason = nil
                 state.banner = clearBanner()
             } else {
                 state.phase = .lost
+                state.loseReason = "time"
                 state.banner = "Time expired"
             }
             return
@@ -689,6 +740,7 @@ public final class Simulation: @unchecked Sendable {
         let b = state.entities.filter { $0.kind == .bCell && $0.isAlive }.count
         if b == 0 {
             state.phase = .won
+            state.loseReason = nil
             let bonus = Int(state.timeRemaining * 10) + state.pulsesHit * 100
             state.score += Double(bonus)
             state.banner = clearBanner()
@@ -737,8 +789,8 @@ public final class Simulation: @unchecked Sendable {
 
     private func spawnSparks(at position: SIMD2<Float>, colorHint: EntityKind) {
         let existing = state.entities.lazy.filter { $0.kind == .spark }.count
-        guard existing < 48 else { return }
-        let n = min(Int.random(in: 3...6, using: &rng), 48 - existing)
+        guard existing < sparkBudget else { return }
+        let n = min(Int.random(in: 3...6, using: &rng), sparkBudget - existing)
         for _ in 0..<n {
             let angle = Float.random(in: 0...(2 * .pi), using: &rng)
             let speed = Float.random(in: 40...140, using: &rng)
