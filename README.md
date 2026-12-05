@@ -9,7 +9,7 @@ Educational CAR-T / LNP / TMCC battle simulation.
 
 ## Native app (iPhone, iPad, Mac)
 
-Display name **CAR-T**. Bundle ID placeholder: `com.husainza.CART` (set your Apple Development Team in Xcode).
+Display name **CAR-T**. Bundle ID: `com.husainza.CART`. Development Team: `CRWGC6URDR` (set in the Xcode project). App Store Connect listing name **Celpreso** is ASC-only — Xcode target stays **CART**.
 
 ### Open in Xcode (Mac required)
 
@@ -17,7 +17,7 @@ Display name **CAR-T**. Bundle ID placeholder: `com.husainza.CART` (set your App
 2. Open **`Native/CART.xcodeproj`**.
 3. Select the **CART** scheme.
 4. Pick a destination: iPhone Simulator, iPad Simulator, or My Mac.
-5. Signing & Capabilities → choose your **Team** (bundle ID stays `com.husainza.CART` unless you change it).
+5. Signing should already use team `CRWGC6URDR` and bundle ID `com.husainza.CART`.
 6. Run (⌘R). You should see a Metal clear/tint backdrop and a Deploy stub HUD.
 
 ### Package layout
