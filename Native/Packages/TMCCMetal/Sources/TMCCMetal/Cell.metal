@@ -72,35 +72,29 @@ vertex CellVertexOut cell_vertex(uint vid [[vertex_id]],
 
 fragment float4 cell_fragment(CellVertexOut in [[stage_in]],
                               constant FrameUniforms &frame [[buffer(1)]]) {
+    // Soft colored orbs — no membrane / nucleus realism.
     float r = length(in.local);
     if (r > 1.0) discard_fragment();
 
-    float body = smoothstep(1.0, 0.55, r);
-    float rim = smoothstep(0.95, 0.72, r) * (1.0 - smoothstep(0.78, 0.55, r));
-    float nucleus = smoothstep(0.45, 0.0, r);
-
-    float3 lightDir = normalize(float3(-0.35, -0.55, 0.85));
-    float3 normal = normalize(float3(in.local, sqrt(max(0.001, 1.0 - r * r))));
-    float ndl = saturate(dot(normal, lightDir));
-    float spec = pow(saturate(dot(normalize(lightDir + float3(0, 0, 1)), normal)), 28.0);
-
     float3 base = in.color.rgb;
-    float3 lit = base * (0.28 + 0.72 * ndl) + spec * 0.55;
-    lit += base * nucleus * 0.35;
-    lit += float3(1.0, 1.0, 1.0) * rim * 0.25 * in.energy;
+    float core = smoothstep(0.55, 0.0, r);
+    float body = smoothstep(1.0, 0.35, r);
+    float glow = smoothstep(1.0, 0.55, r) * (0.35 + 0.45 * in.energy);
 
+    float3 lit = base * (0.55 + 0.55 * core) + base * glow * 0.85;
+    lit += float3(1.0) * core * 0.22 * in.energy;
+
+    // Sparks: tiny bright flecks
     if (in.kind > 2.5) {
-        lit = mix(lit, float3(1.0, 0.9, 0.5), 0.45);
-        body *= smoothstep(1.0, 0.2, r);
-    } else if (in.kind > 1.5) {
-        lit = mix(lit, float3(0.7, 0.05, 0.15), nucleus * 0.35);
-    } else if (in.kind > 0.5) {
-        lit += float3(0.15, 0.45, 0.55) * (1.0 - r) * in.energy;
+        lit = mix(base, float3(1.0, 0.95, 0.7), 0.55);
+        body = smoothstep(1.0, 0.15, r);
+        glow *= 1.4;
     }
 
-    lit = mix(lit, lit * float3(1.15, 0.75, 0.7), saturate(frame.tmcc - 0.55) * 0.55);
+    // Mild danger wash when TMCC is high — keep orbs readable
+    lit = mix(lit, lit * float3(1.12, 0.82, 0.78), saturate(frame.tmcc - 0.7) * 0.35);
 
-    float alpha = in.color.a * body;
+    float alpha = in.color.a * saturate(body + glow * 0.55);
     return float4(lit, alpha);
 }
 

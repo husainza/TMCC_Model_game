@@ -756,16 +756,19 @@ public final class Simulation: @unchecked Sendable {
     }
 
     private func color(for entity: Entity) -> SIMD3<Float> {
+        // Distinct game orbs (not biological cell shading).
         switch entity.kind {
         case .lnp:
-            return entity.isTargeted ? SIMD3(0.95, 0.75, 0.2) : SIMD3(0.15, 0.95, 0.55)
+            // Green LNP · Orange targeted LNP
+            return entity.isTargeted ? SIMD3(1.0, 0.62, 0.12) : SIMD3(0.18, 0.95, 0.52)
         case .carT:
-            return entity.isTargeted ? SIMD3(0.55, 0.95, 1.0) : SIMD3(0.25, 0.85, 1.0)
+            // Cyan / sky CAR-T (targeted slightly brighter)
+            return entity.isTargeted ? SIMD3(0.45, 0.95, 1.0) : SIMD3(0.25, 0.78, 1.0)
         case .bCell:
-            if entity.age < 0.45 { return SIMD3(1.0, 0.2, 0.95) }
-            return SIMD3(0.95, 0.18, 0.32)
+            // Hot red B-cells
+            return SIMD3(0.98, 0.18, 0.32)
         case .spark:
-            return SIMD3(1.0, 0.85, 0.45)
+            return SIMD3(1.0, 0.92, 0.55)
         }
     }
 }
