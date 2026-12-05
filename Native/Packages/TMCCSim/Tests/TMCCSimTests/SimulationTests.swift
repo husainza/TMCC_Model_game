@@ -3,27 +3,24 @@ import XCTest
 
 final class SimulationTests: XCTestCase {
     func testDeployConsumesMRNA() {
-        let sim = Simulation(state: SimState(mRNA: 100, currentDose: 20, entities: [], nextEntityID: 1))
-        // Fresh sim seeds B-cells in init if empty — reset mRNA after.
-        sim.reset()
-        var s = sim.state
-        s.mRNA = 100
-        s.currentDose = 20
-        // Use deploy path on a controlled sim
-        let controlled = Simulation(state: SimState(mRNA: 100, currentDose: 20, bCellCount: 0, entities: [
-            Entity(id: 1, kind: .bCell, position: .init(100, 100), radius: 10, life: 100)
-        ], nextEntityID: 2))
-        XCTAssertTrue(controlled.deploy())
-        XCTAssertEqual(controlled.state.mRNA, 80, accuracy: 0.001)
-        XCTAssertGreaterThan(controlled.state.lnpCount, 0)
+        let sim = Simulation(levelIndex: 0)
+        let before = sim.state.mRNA
+        let cost = sim.state.effectiveDoseCost
+        XCTAssertTrue(sim.deploy())
+        XCTAssertEqual(sim.state.mRNA, before - cost, accuracy: 0.001)
+        XCTAssertGreaterThan(sim.state.lnpCount, 0)
     }
 
     func testDeployFailsWithoutMRNA() {
-        let sim = Simulation(state: SimState(mRNA: 5, currentDose: 20, entities: [
-            Entity(id: 1, kind: .bCell, position: .init(100, 100), radius: 10, life: 100)
-        ], nextEntityID: 2))
+        let sim = Simulation(levelIndex: 0)
+        sim.setDose(700)
+        // Drain mRNA
+        while sim.state.mRNA >= sim.state.effectiveDoseCost {
+            _ = sim.deploy()
+        }
+        let m = sim.state.mRNA
         XCTAssertFalse(sim.deploy())
-        XCTAssertEqual(sim.state.mRNA, 5, accuracy: 0.001)
+        XCTAssertEqual(sim.state.mRNA, m, accuracy: 0.001)
     }
 
     func testTMCCBand() {
@@ -33,12 +30,8 @@ final class SimulationTests: XCTestCase {
     }
 
     func testLNPConvertsToCART() {
-        let sim = Simulation(state: SimState(mRNA: 200, currentDose: 20, entities: [
-            Entity(id: 1, kind: .bCell, position: .init(500, 300), radius: 10, life: 100)
-        ], nextEntityID: 2))
+        let sim = Simulation(levelIndex: 0)
         XCTAssertTrue(sim.deploy())
-        XCTAssertGreaterThan(sim.state.lnpCount, 0)
-        // Step past conversion delay (~0.85s)
         for _ in 0..<70 {
             sim.step(dt: 1.0 / 60.0)
         }
@@ -46,10 +39,28 @@ final class SimulationTests: XCTestCase {
     }
 
     func testDoseClamped() {
-        let sim = Simulation()
+        let sim = Simulation(levelIndex: 0)
         sim.setDose(5)
         XCTAssertEqual(sim.state.currentDose, 10, accuracy: 0.001)
         sim.setDose(900)
         XCTAssertEqual(sim.state.currentDose, 700, accuracy: 0.001)
+    }
+
+    func testCampaignLevelsProgressEasyToHard() {
+        let levels = CampaignLevel.campaign
+        XCTAssertEqual(levels.count, 6)
+        XCTAssertLessThan(levels[0].tmccMultiplier, levels[5].tmccMultiplier)
+        XCTAssertLessThan(levels[0].repopMultiplier, levels[5].repopMultiplier)
+        XCTAssertFalse(levels[0].availableDoses.contains(.targetedLNP))
+        XCTAssertTrue(levels[2].availableDoses.contains(.targetedLNP))
+    }
+
+    func testTargetedCostsMore() {
+        let sim = Simulation(levelIndex: 2)
+        sim.setDose(100)
+        sim.setDoseType(.standardLNP)
+        let standard = sim.state.effectiveDoseCost
+        sim.setDoseType(.targetedLNP)
+        XCTAssertGreaterThan(sim.state.effectiveDoseCost, standard)
     }
 }

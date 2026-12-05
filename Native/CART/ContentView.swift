@@ -13,16 +13,19 @@ struct ContentView: View {
 
                 VStack(spacing: 0) {
                     topBar
+                    if session.state.pulseActive {
+                        pulseBanner
+                            .padding(.top, 8)
+                    }
                     Spacer()
                     if let banner = session.state.banner {
                         Text(banner)
-                            .font(.system(.headline, design: .rounded).weight(.semibold))
+                            .font(.system(.subheadline, design: .rounded).weight(.semibold))
                             .foregroundStyle(.white)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 10)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
                             .background(.ultraThinMaterial, in: Capsule())
-                            .transition(.opacity.combined(with: .move(edge: .bottom)))
-                            .padding(.bottom, 12)
+                            .padding(.bottom, 10)
                     }
                     bottomControls
                 }
@@ -47,6 +50,7 @@ struct ContentView: View {
         .preferredColorScheme(.dark)
         .onAppear { session.start() }
         .onDisappear { session.stop() }
+        .animation(.easeOut(duration: 0.2), value: session.state.pulseActive)
         .animation(.easeOut(duration: 0.25), value: session.state.banner)
         .animation(.easeOut(duration: 0.2), value: session.state.phase)
     }
@@ -64,42 +68,101 @@ struct ContentView: View {
                         )
                     )
                 Spacer()
-                Text(session.state.phase.title.uppercased())
+                Text("LV \(session.state.levelIndex + 1)/\(CampaignLevel.campaign.count)")
                     .font(.caption.weight(.bold))
-                    .tracking(1.2)
-                    .foregroundStyle(.white.opacity(0.7))
+                    .foregroundStyle(.white.opacity(0.8))
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
-                    .background(Color.white.opacity(0.08), in: Capsule())
+                    .background(Color.white.opacity(0.1), in: Capsule())
             }
 
-            HStack(spacing: 10) {
+            Text(session.state.levelName)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.white.opacity(0.85))
+
+            HStack(spacing: 8) {
+                metric("Time", value: timeString(session.state.timeRemaining), accent: session.state.timeRemaining < 20 ? .orange : .white)
                 metric("mRNA", value: "\(Int(session.state.mRNA))", accent: Color(red: 0.2, green: 0.95, blue: 0.55))
                 metric("CAR-T", value: "\(session.state.carTCount)", accent: Color(red: 0.3, green: 0.85, blue: 1))
-                metric("B-cells", value: "\(session.state.bCellCount)", accent: Color(red: 0.95, green: 0.25, blue: 0.35))
+                metric("B", value: "\(session.state.bCellCount)", accent: Color(red: 0.95, green: 0.25, blue: 0.35))
                 metric("TMCC", value: session.tmccBand.label, accent: tmccColor)
-                metric("Score", value: "\(Int(session.state.score))", accent: Color(red: 1, green: 0.85, blue: 0.35))
             }
 
-            ProgressView(value: min(1, session.state.mRNA / session.state.maxMRNA))
-                .tint(Color(red: 0.2, green: 0.95, blue: 0.55))
-                .scaleEffect(x: 1, y: 1.4, anchor: .center)
+            // Evolving pressure + pulse meters
+            VStack(spacing: 6) {
+                labeledBar("Pressure", value: session.state.pressureMeter, tint: Color(red: 1, green: 0.4, blue: 0.25))
+                if session.state.pulseActive {
+                    labeledBar("Pulse window", value: session.state.pulseTimeRemaining / max(0.1, session.state.pulsePeriod * 0.5), tint: Color(red: 0.3, green: 1, blue: 0.55))
+                }
+                ProgressView(value: min(1, session.state.mRNA / session.state.maxMRNA))
+                    .tint(Color(red: 0.2, green: 0.95, blue: 0.55))
+            }
         }
         .padding(14)
         .background(.ultraThinMaterial.opacity(0.92), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
+    private var pulseBanner: some View {
+        Text("DEPLOY PULSE")
+            .font(.system(.headline, design: .rounded).weight(.black))
+            .foregroundStyle(.black)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 10)
+            .background(
+                LinearGradient(
+                    colors: [Color(red: 0.3, green: 1, blue: 0.55), Color(red: 0.95, green: 0.9, blue: 0.2)],
+                    startPoint: .leading,
+                    endPoint: .trailing
+                ),
+                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+            )
+            .shadow(color: .green.opacity(0.45), radius: 12, y: 2)
+    }
+
     private var bottomControls: some View {
         VStack(spacing: 12) {
             HStack {
-                Text("Dose \(Int(session.state.currentDose)) mRNA")
+                Text("Dose \(Int(session.state.currentDose)) · cost \(Int(session.state.effectiveDoseCost))")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.white.opacity(0.85))
                 Spacer()
                 if session.state.combo > 1 {
-                    Text("×\(session.state.combo) COMBO")
+                    Text("×\(session.state.combo)")
                         .font(.caption.weight(.bold))
                         .foregroundStyle(Color(red: 1, green: 0.8, blue: 0.3))
+                }
+                if session.state.surgeActive {
+                    Text("SURGE")
+                        .font(.caption.weight(.black))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Color.red.opacity(0.75), in: Capsule())
+                }
+            }
+
+            // Dose type picker
+            HStack(spacing: 8) {
+                ForEach(session.state.availableDoses, id: \.self) { type in
+                    Button {
+                        session.setDoseType(type)
+                    } label: {
+                        Text(type.shortTitle)
+                            .font(.subheadline.weight(.bold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                            .background(
+                                session.state.doseType == type
+                                    ? AnyShapeStyle(LinearGradient(colors: type == .targetedLNP
+                                                                   ? [Color.orange, Color.yellow]
+                                                                   : [Color(red: 0.15, green: 0.95, blue: 0.65), Color.cyan],
+                                                                   startPoint: .leading, endPoint: .trailing))
+                                    : AnyShapeStyle(Color.white.opacity(0.12)),
+                                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            )
+                            .foregroundStyle(session.state.doseType == type ? .black : .white)
+                    }
+                    .buttonStyle(.plain)
                 }
             }
 
@@ -110,28 +173,38 @@ struct ContentView: View {
                 ),
                 in: 10...700
             )
-            .tint(Color(red: 0.25, green: 0.9, blue: 0.75))
+            .tint(session.state.doseType == .targetedLNP ? Color.orange : Color(red: 0.25, green: 0.9, blue: 0.75))
 
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 Button(action: session.togglePause) {
-                    Label(session.state.isPaused ? "Resume" : "Pause", systemImage: session.state.isPaused ? "play.fill" : "pause.fill")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                        .background(Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    Image(systemName: session.state.isPaused ? "play.fill" : "pause.fill")
+                        .frame(width: 48, height: 48)
+                        .background(Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .foregroundStyle(.white)
+                }
+                .buttonStyle(.plain)
+
+                Button(action: session.toggleMusic) {
+                    Image(systemName: session.musicMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                        .frame(width: 48, height: 48)
+                        .background(Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                         .foregroundStyle(.white)
                 }
                 .buttonStyle(.plain)
 
                 Button(action: session.deploy) {
-                    Label("Deploy LNP", systemImage: "bolt.fill")
+                    Label(session.state.pulseActive ? "HIT PULSE" : "Deploy \(session.state.doseType.shortTitle)", systemImage: "bolt.fill")
                         .font(.headline.weight(.bold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 14)
                         .background(
                             LinearGradient(
                                 colors: session.canDeploy
-                                    ? [Color(red: 0.15, green: 0.95, blue: 0.65), Color(red: 0.2, green: 0.75, blue: 1)]
+                                    ? (session.state.pulseActive
+                                       ? [Color(red: 0.3, green: 1, blue: 0.55), Color.yellow]
+                                       : (session.state.doseType == .targetedLNP
+                                          ? [Color.orange, Color.yellow]
+                                          : [Color(red: 0.15, green: 0.95, blue: 0.65), Color(red: 0.2, green: 0.75, blue: 1)]))
                                     : [Color.gray.opacity(0.4), Color.gray.opacity(0.35)],
                                 startPoint: .topLeading,
                                 endPoint: .bottomTrailing
@@ -139,11 +212,9 @@ struct ContentView: View {
                             in: RoundedRectangle(cornerRadius: 14, style: .continuous)
                         )
                         .foregroundStyle(.black.opacity(session.canDeploy ? 0.9 : 0.5))
-                        .shadow(color: session.canDeploy ? Color.cyan.opacity(0.35) : .clear, radius: 12, y: 4)
                 }
                 .buttonStyle(.plain)
                 .disabled(!session.canDeploy)
-                .accessibilityLabel("Deploy lipid nanoparticles")
             }
 
             Text(controlsHint)
@@ -157,54 +228,61 @@ struct ContentView: View {
 
     private var controlsHint: String {
 #if os(macOS)
-        "Space deploy · P pause · R restart · +/- dose · Game Controller A/Menu"
+        "Space deploy · T dose type · P pause · timed green pulses · surges raise TMCC"
 #else
-        "Deploy LNPs to express CAR-T · High B-cell burden raises TMCC clearance"
+        "Hit green deploy pulses · switch LNP / Targeted LNP · survive surges"
 #endif
     }
 
     private var tutorialOverlay: some View {
         VStack(spacing: 14) {
-            Text("CAR-T")
-                .font(.system(size: 40, weight: .heavy, design: .rounded))
+            Text("CAR-T Campaign")
+                .font(.system(size: 34, weight: .heavy, design: .rounded))
                 .foregroundStyle(.white)
-            Text("Dose → Deploy LNP → CAR-T hunts B-cells.\nHigh B-cell burden raises TMCC and clears your CAR-T.\nClear every B-cell to win.")
+            Text("6 linear levels, easy → hard.\nHit timed DEPLOY PULSES.\nUse LNP, then Targeted LNP when unlocked.\nB-cell surges and TMCC evolve while you play.")
                 .font(.callout)
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.white.opacity(0.85))
                 .padding(.horizontal)
-            Button("Begin") {
+            Button("Begin Level 1") {
                 session.showTutorial = false
             }
             .buttonStyle(.borderedProminent)
             .tint(Color(red: 0.2, green: 0.85, blue: 0.75))
         }
         .padding(28)
-        .background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(.black.opacity(0.78), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .padding(24)
     }
 
     private var endOverlay: some View {
         VStack(spacing: 16) {
-            Text(session.state.phase == .won ? "Clearance Achieved" : "Burden Rebound")
-                .font(.system(size: 30, weight: .bold, design: .rounded))
+            Text(session.state.phase == .won
+                 ? (session.state.levelIndex >= CampaignLevel.campaign.count - 1 ? "Campaign Cleared" : "Level Cleared")
+                 : "Level Failed")
+                .font(.system(size: 28, weight: .bold, design: .rounded))
                 .foregroundStyle(.white)
-            Text("Score \(Int(session.state.score)) · Kills \(session.state.totalKills)")
+            Text("Score \(Int(session.state.score)) · Pulses \(session.state.pulsesHit) hit / \(session.state.pulsesMissed) missed")
                 .font(.title3.monospacedDigit())
                 .foregroundStyle(.white.opacity(0.85))
-            Text(session.state.phase == .won
-                 ? "You sustained pressure until B-cells were eliminated."
-                 : "TMCC and repopulation outpaced your dosing.")
+            Text(session.state.banner ?? "")
                 .font(.callout)
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.white.opacity(0.7))
                 .padding(.horizontal)
-            Button("Play Again", action: session.restart)
-                .buttonStyle(.borderedProminent)
-                .tint(Color(red: 0.2, green: 0.85, blue: 0.75))
+
+            HStack(spacing: 12) {
+                Button("Retry", action: session.restartLevel)
+                    .buttonStyle(.bordered)
+                if session.state.phase == .won {
+                    Button(session.state.levelIndex >= CampaignLevel.campaign.count - 1 ? "Play Again" : "Next Level", action: session.continueCampaign)
+                        .buttonStyle(.borderedProminent)
+                        .tint(Color(red: 0.2, green: 0.85, blue: 0.75))
+                }
+            }
         }
         .padding(28)
-        .background(.black.opacity(0.78), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(.black.opacity(0.8), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .padding(24)
     }
 
@@ -224,20 +302,35 @@ struct ContentView: View {
         }
     }
 
+    private func timeString(_ t: Double) -> String {
+        let s = max(0, Int(t.rounded()))
+        return String(format: "%d:%02d", s / 60, s % 60)
+    }
+
+    private func labeledBar(_ title: String, value: Double, tint: Color) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title.uppercased())
+                .font(.system(size: 9, weight: .bold))
+                .foregroundStyle(.white.opacity(0.5))
+            ProgressView(value: min(1, max(0, value)))
+                .tint(tint)
+        }
+    }
+
     private func metric(_ title: String, value: String, accent: Color) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title.uppercased())
                 .font(.system(size: 9, weight: .bold))
                 .foregroundStyle(.white.opacity(0.5))
             Text(value)
-                .font(.system(.body, design: .rounded).monospacedDigit().weight(.semibold))
+                .font(.system(.callout, design: .rounded).monospacedDigit().weight(.semibold))
                 .foregroundStyle(accent)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 8)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 7)
         .background(Color.black.opacity(0.28), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 }

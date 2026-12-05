@@ -21,6 +21,8 @@ public struct Entity: Sendable, Equatable {
     public var maxKills: Int
     public var targetID: UInt32?
     public var age: Float
+    /// Targeted LNPs home toward dense B-cell clusters before expressing.
+    public var isTargeted: Bool
 
     public init(
         id: UInt32,
@@ -32,7 +34,8 @@ public struct Entity: Sendable, Equatable {
         killCount: Int = 0,
         maxKills: Int = 3,
         targetID: UInt32? = nil,
-        age: Float = 0
+        age: Float = 0,
+        isTargeted: Bool = false
     ) {
         self.id = id
         self.kind = kind
@@ -45,6 +48,7 @@ public struct Entity: Sendable, Equatable {
         self.maxKills = maxKills
         self.targetID = targetID
         self.age = age
+        self.isTargeted = isTargeted
     }
 
     public var isAlive: Bool { life > 0 }

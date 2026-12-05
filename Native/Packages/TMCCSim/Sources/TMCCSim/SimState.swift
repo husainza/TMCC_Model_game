@@ -1,12 +1,13 @@
 import Foundation
 import simd
 
-/// CPU-side simulation snapshot — dose → LNP → CAR-T hunt → TMCC → B-cell repopulation → win/lose.
+/// CPU-side simulation snapshot — campaign levels, dose types, timed pulses, evolving pressure.
 public struct SimState: Sendable, Equatable {
     public var phase: GamePhase
     public var mRNA: Double
     public var maxMRNA: Double
     public var currentDose: Double
+    public var doseType: DoseType
     public var carTCount: Int
     public var bCellCount: Int
     public var lnpCount: Int
@@ -23,11 +24,35 @@ public struct SimState: Sendable, Equatable {
     public var lastKillTime: Double
     public var banner: String?
 
+    // Campaign
+    public var levelIndex: Int
+    public var levelName: String
+    public var levelBlurb: String
+    public var timeLimit: Double
+    public var timeRemaining: Double
+    public var availableDoses: [DoseType]
+
+    // Timed deploy pulse (hit while active for bonus / avoid penalty)
+    public var pulseActive: Bool
+    public var pulseTimeRemaining: Double
+    public var pulsePeriod: Double
+    public var nextPulseAt: Double
+    public var pulsesHit: Int
+    public var pulsesMissed: Int
+
+    // Rapidly evolving pressure
+    public var surgeActive: Bool
+    public var surgeTimeRemaining: Double
+    public var nextSurgeAt: Double
+    public var pressureMeter: Double
+    public var tmccWave: Double
+
     public init(
         phase: GamePhase = .loading,
-        mRNA: Double = 700,
+        mRNA: Double = 500,
         maxMRNA: Double = 700,
         currentDose: Double = 20,
+        doseType: DoseType = .standardLNP,
         carTCount: Int = 0,
         bCellCount: Int = 0,
         lnpCount: Int = 0,
@@ -42,12 +67,30 @@ public struct SimState: Sendable, Equatable {
         nextEntityID: UInt32 = 1,
         shake: Float = 0,
         lastKillTime: Double = 0,
-        banner: String? = nil
+        banner: String? = nil,
+        levelIndex: Int = 0,
+        levelName: String = "Tutorial Clearance",
+        levelBlurb: String = "",
+        timeLimit: Double = 120,
+        timeRemaining: Double = 120,
+        availableDoses: [DoseType] = [.standardLNP],
+        pulseActive: Bool = false,
+        pulseTimeRemaining: Double = 0,
+        pulsePeriod: Double = 8,
+        nextPulseAt: Double = 4,
+        pulsesHit: Int = 0,
+        pulsesMissed: Int = 0,
+        surgeActive: Bool = false,
+        surgeTimeRemaining: Double = 0,
+        nextSurgeAt: Double = 20,
+        pressureMeter: Double = 0,
+        tmccWave: Double = 0
     ) {
         self.phase = phase
         self.mRNA = mRNA
         self.maxMRNA = maxMRNA
         self.currentDose = currentDose
+        self.doseType = doseType
         self.carTCount = carTCount
         self.bCellCount = bCellCount
         self.lnpCount = lnpCount
@@ -63,6 +106,27 @@ public struct SimState: Sendable, Equatable {
         self.shake = shake
         self.lastKillTime = lastKillTime
         self.banner = banner
+        self.levelIndex = levelIndex
+        self.levelName = levelName
+        self.levelBlurb = levelBlurb
+        self.timeLimit = timeLimit
+        self.timeRemaining = timeRemaining
+        self.availableDoses = availableDoses
+        self.pulseActive = pulseActive
+        self.pulseTimeRemaining = pulseTimeRemaining
+        self.pulsePeriod = pulsePeriod
+        self.nextPulseAt = nextPulseAt
+        self.pulsesHit = pulsesHit
+        self.pulsesMissed = pulsesMissed
+        self.surgeActive = surgeActive
+        self.surgeTimeRemaining = surgeTimeRemaining
+        self.nextSurgeAt = nextSurgeAt
+        self.pressureMeter = pressureMeter
+        self.tmccWave = tmccWave
+    }
+
+    public var effectiveDoseCost: Double {
+        currentDose * doseType.costMultiplier
     }
 }
 

@@ -12,6 +12,7 @@ public enum InputEvent: Sendable, Equatable {
     case restart
     case doseUp
     case doseDown
+    case cycleDose
     case pointerMoved(x: Double, y: Double)
     case primaryDown
     case primaryUp
@@ -117,6 +118,10 @@ public final class InputRouter: ObservableObject {
                 guard pressed else { return }
                 Task { @MainActor in self?.emit(.doseDown) }
             }
+            gamepad.buttonY.pressedChangedHandler = { [weak self] _, _, pressed in
+                guard pressed else { return }
+                Task { @MainActor in self?.emit(.cycleDose) }
+            }
         } else if let micro = controller.microGamepad {
             micro.buttonA.pressedChangedHandler = { [weak self] _, _, pressed in
                 guard pressed else { return }
@@ -144,6 +149,9 @@ public final class InputRouter: ObservableObject {
                 return nil
             case "-", "_":
                 self.emit(.doseDown)
+                return nil
+            case "t", "1", "2":
+                self.emit(.cycleDose)
                 return nil
             default:
                 return event
