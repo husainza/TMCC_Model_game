@@ -12,6 +12,9 @@ import AppKit
 @MainActor
 final class BattleSession: ObservableObject {
     private static let progressKey = "cart.maxUnlockedLevel"
+    private static let boardingKey = "cart.boardingCompleted"
+    private static let musicKey = "cart.musicMuted"
+    private static let sfxKey = "cart.sfxMuted"
 
     let simulation: Simulation
     let input = InputRouter()
@@ -19,8 +22,23 @@ final class BattleSession: ObservableObject {
 
     @Published private(set) var tick: UInt64 = 0
     @Published private(set) var snapshot = RenderSnapshot()
-    @Published var showTutorial = true
-    @Published var musicMuted = false
+    @Published var showBoarding = false
+    @Published var boardingPage = 0
+    @Published var showSettings = false
+    @Published var musicMuted = false {
+        didSet {
+            UserDefaults.standard.set(musicMuted, forKey: Self.musicKey)
+            audio.setMusicMuted(musicMuted)
+        }
+    }
+    @Published var sfxMuted = false {
+        didSet {
+            UserDefaults.standard.set(sfxMuted, forKey: Self.sfxKey)
+            audio.setSfxMuted(sfxMuted)
+        }
+    }
+
+    static let boardingPageCount = 4
 
     private var displayLink: AnyCancellable?
     private var inputCancellable: AnyCancellable?
@@ -39,20 +57,22 @@ final class BattleSession: ObservableObject {
         let unlocked = UserDefaults.standard.integer(forKey: Self.progressKey)
         let start = min(max(0, unlocked), CampaignLevel.totalLevels - 1)
         simulation = Simulation(levelIndex: start)
-        // Always show a brief continue/start card so progress is obvious.
-        showTutorial = true
+        musicMuted = UserDefaults.standard.bool(forKey: Self.musicKey)
+        sfxMuted = UserDefaults.standard.bool(forKey: Self.sfxKey)
+        showBoarding = !UserDefaults.standard.bool(forKey: Self.boardingKey)
+        boardingPage = 0
         syncAccessibility()
     }
 
     var state: SimState { simulation.state }
 
     var canDeploy: Bool {
+        guard !showBoarding, !showSettings else { return false }
         guard !state.isPaused,
               state.phase != .won,
               state.phase != .lost,
               state.availableDoses.contains(state.doseType) else { return false }
         if state.mRNA >= state.effectiveDoseCost { return true }
-        // Pulse window: allow partial dose once mRNA ≥ 10
         return state.pulseActive && state.mRNA >= 10
     }
 
@@ -62,6 +82,8 @@ final class BattleSession: ObservableObject {
         syncAccessibility()
         input.start()
         audio.start()
+        audio.setMusicMuted(musicMuted)
+        audio.setSfxMuted(sfxMuted)
         lastDate = Date()
         snapshot = simulation.renderSnapshot()
 #if os(iOS)
@@ -104,7 +126,6 @@ final class BattleSession: ObservableObject {
         let targeted = state.doseType == .targetedLNP
         let pulse = state.pulseActive
         guard simulation.deploy() else { return }
-        showTutorial = false
         audio.playDeploy(targeted: targeted)
         if pulse {
             audio.playPulse()
@@ -120,7 +141,6 @@ final class BattleSession: ObservableObject {
         publish()
     }
 
-    /// Snap to a preset dose, clamped to remaining mRNA for the active dose type.
     func setDosePreset(_ amount: Double) {
         let mult = max(0.01, state.doseType.costMultiplier)
         let affordable = state.mRNA / mult
@@ -143,19 +163,85 @@ final class BattleSession: ObservableObject {
     }
 
     func togglePause() {
+        guard !showBoarding else { return }
+        if showSettings {
+            showSettings = false
+            if state.isPaused { simulation.togglePause() }
+            publish()
+            return
+        }
         simulation.togglePause()
         publish()
     }
 
     func toggleMusic() {
         musicMuted.toggle()
-        audio.setMuted(musicMuted)
+        publish()
+    }
+
+    func openSettings() {
+        showSettings = true
+        if !state.isPaused {
+            simulation.togglePause()
+        }
+        publish()
+    }
+
+    func closeSettings() {
+        showSettings = false
+        if state.isPaused {
+            simulation.togglePause()
+        }
+        publish()
+    }
+
+    func advanceBoarding() {
+        if boardingPage + 1 >= Self.boardingPageCount {
+            finishBoarding()
+        } else {
+            boardingPage += 1
+        }
+    }
+
+    func skipBoarding() {
+        finishBoarding()
+    }
+
+    func finishBoarding() {
+        showBoarding = false
+        boardingPage = 0
+        UserDefaults.standard.set(true, forKey: Self.boardingKey)
+        // Ensure sim is running after boarding
+        if state.isPaused {
+            simulation.togglePause()
+        }
+        publish()
+    }
+
+    func reshowBoarding() {
+        showSettings = false
+        boardingPage = 0
+        showBoarding = true
+        publish()
+    }
+
+    func resetProgress() {
+        UserDefaults.standard.set(0, forKey: Self.progressKey)
+        UserDefaults.standard.set(false, forKey: Self.boardingKey)
+        simulation.reset(toLevel: 0)
+        showSettings = false
+        boardingPage = 0
+        showBoarding = true
+        lastPhase = .loading
+        lastKillCount = 0
+        if !state.isPaused {
+            // boarding covers; leave unpaused so sim starts after dismiss
+        }
         publish()
     }
 
     func restartLevel() {
         simulation.reset(toLevel: state.levelIndex)
-        showTutorial = state.levelIndex == 0
         lastPhase = .loading
         lastKillCount = 0
         publish()
@@ -163,7 +249,6 @@ final class BattleSession: ObservableObject {
 
     func continueCampaign() {
         simulation.advanceOrRestart()
-        showTutorial = false
         lastPhase = .loading
         lastKillCount = 0
         publish()
@@ -172,9 +257,13 @@ final class BattleSession: ObservableObject {
     private func frame(at date: Date) {
         let dt = date.timeIntervalSince(lastDate)
         lastDate = date
+        // Freeze combat while boarding / settings
+        if showBoarding || showSettings {
+            publish()
+            return
+        }
         simulation.step(dt: dt)
 
-        // Audio / haptic reactions to evolving systems
         if state.pulseActive, !lastPulseActive {
             audio.playPulse()
             haptic(.medium)
@@ -222,7 +311,13 @@ final class BattleSession: ObservableObject {
         case .deploy:
             deploy()
         case .pause:
-            togglePause()
+            if showSettings {
+                closeSettings()
+            } else if showBoarding {
+                // ignore
+            } else {
+                togglePause()
+            }
         case .restart:
             restartLevel()
         case .doseUp:

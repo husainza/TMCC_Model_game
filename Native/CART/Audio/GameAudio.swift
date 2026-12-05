@@ -28,6 +28,7 @@ final class GameAudio {
     private let engine = AVAudioEngine()
     private let bed = AudioBedState()
     private var started = false
+    private var sfxMuted = false
     private var activePlayers = 0
     private let maxPlayers = 6
     private var lastKillBlip: TimeInterval = 0
@@ -89,6 +90,15 @@ final class GameAudio {
 
     func setMuted(_ value: Bool) {
         bed.muted = value
+        sfxMuted = value
+    }
+
+    func setMusicMuted(_ value: Bool) {
+        bed.muted = value
+    }
+
+    func setSfxMuted(_ value: Bool) {
+        sfxMuted = value
     }
 
     func setIntensity(_ value: Double) {
@@ -129,7 +139,7 @@ final class GameAudio {
     }
 
     private func blip(frequency: Double, duration: Double, volume: Double) {
-        guard started, !bed.muted, activePlayers < maxPlayers else { return }
+        guard started, !sfxMuted, activePlayers < maxPlayers else { return }
         let sampleRate = bed.sampleRate
         let frameCount = AVAudioFrameCount(sampleRate * duration)
         guard let buffer = AVAudioPCMBuffer(pcmFormat: engine.mainMixerNode.outputFormat(forBus: 0), frameCapacity: frameCount) else { return }
