@@ -179,8 +179,13 @@ public final class Simulation: @unchecked Sendable {
 
     public func renderSnapshot() -> RenderSnapshot {
         var sprites: [RenderSprite] = []
-        sprites.reserveCapacity(state.entities.count)
+        sprites.reserveCapacity(state.entities.count + 64)
         var links: [HuntLink] = []
+        var idIndex: [UInt32: Int] = [:]
+        idIndex.reserveCapacity(state.entities.count)
+        for (i, e) in state.entities.enumerated() where e.isAlive {
+            idIndex[e.id] = i
+        }
 
         for entity in state.entities where entity.isAlive {
             let tint = color(for: entity)
@@ -201,8 +206,26 @@ public final class Simulation: @unchecked Sendable {
                 )
             )
             if entity.kind == .carT, let tid = entity.targetID,
-               let target = state.entities.first(where: { $0.id == tid && $0.isAlive }) {
-                links.append(HuntLink(from: entity.position, to: target.position))
+               let ti = idIndex[tid], state.entities[ti].isAlive {
+                let target = state.entities[ti]
+                let link = HuntLink(from: entity.position, to: target.position)
+                links.append(link)
+                // Draw hunt beam as faint cyan dots (Metal has no line pipeline yet).
+                let delta = link.to - link.from
+                let dist = simd_length(delta)
+                let steps = max(2, min(7, Int(dist / 36)))
+                for s in 1..<steps {
+                    let t = Float(s) / Float(steps)
+                    sprites.append(
+                        RenderSprite(
+                            position: link.from + delta * t,
+                            radius: 2.4,
+                            color: SIMD4(0.35, 0.95, 1.0, 0.28 * entity.alpha),
+                            kind: Float(EntityKind.spark.rawValue),
+                            energy: 0.9
+                        )
+                    )
+                }
             }
         }
 
@@ -636,6 +659,17 @@ public final class Simulation: @unchecked Sendable {
 
     private func pruneDead() {
         state.entities.removeAll { !$0.isAlive }
+        // Hard-cap sparks so kill spam can't balloon the entity list.
+        var sparkCount = 0
+        for e in state.entities where e.kind == .spark { sparkCount += 1 }
+        if sparkCount > 48 {
+            var keep = 48
+            state.entities.removeAll { e in
+                guard e.kind == .spark else { return false }
+                if keep > 0 { keep -= 1; return false }
+                return true
+            }
+        }
     }
 
     private func evaluateEndConditions() {
@@ -702,7 +736,9 @@ public final class Simulation: @unchecked Sendable {
     }
 
     private func spawnSparks(at position: SIMD2<Float>, colorHint: EntityKind) {
-        let n = Int.random(in: 4...8, using: &rng)
+        let existing = state.entities.lazy.filter { $0.kind == .spark }.count
+        guard existing < 48 else { return }
+        let n = min(Int.random(in: 3...6, using: &rng), 48 - existing)
         for _ in 0..<n {
             let angle = Float.random(in: 0...(2 * .pi), using: &rng)
             let speed = Float.random(in: 40...140, using: &rng)
