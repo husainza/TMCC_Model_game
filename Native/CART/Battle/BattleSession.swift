@@ -89,6 +89,18 @@ final class BattleSession: ObservableObject {
         publish()
     }
 
+    /// Snap to a preset dose, clamped to remaining mRNA for the active dose type.
+    func setDosePreset(_ amount: Double) {
+        let mult = max(0.01, state.doseType.costMultiplier)
+        let affordable = state.mRNA / mult
+        let capped = min(amount, max(10, affordable))
+        setDose(capped)
+    }
+
+    func nudgeDose(factor: Double) {
+        setDosePreset(state.currentDose * factor)
+    }
+
     func setDoseType(_ type: DoseType) {
         simulation.setDoseType(type)
         publish()

@@ -7,6 +7,7 @@ struct ContentView: View {
 
     var body: some View {
         GeometryReader { geo in
+            let inset = geo.safeAreaInsets
             ZStack {
                 MetalBattleHost(snapshot: session.snapshot)
                     .ignoresSafeArea()
@@ -16,8 +17,13 @@ struct ContentView: View {
                     if session.state.pulseActive {
                         pulseBanner
                             .padding(.top, 8)
+                            .onTapGesture { session.deploy() }
                     }
-                    Spacer()
+                    // Mid-field tap zone — primary mobile deploy affordance
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .onTapGesture { session.deploy() }
                     if let banner = session.state.banner {
                         Text(banner)
                             .font(.system(.subheadline, design: .rounded).weight(.semibold))
@@ -26,11 +32,13 @@ struct ContentView: View {
                             .padding(.vertical, 8)
                             .background(.ultraThinMaterial, in: Capsule())
                             .padding(.bottom, 10)
+                            .allowsHitTesting(false)
                     }
                     bottomControls
                 }
                 .padding(.horizontal, 16)
-                .padding(.vertical, 12)
+                .padding(.top, max(10, inset.top + 4))
+                .padding(.bottom, max(10, inset.bottom + 4))
 
                 if session.showTutorial {
                     tutorialOverlay
@@ -47,6 +55,7 @@ struct ContentView: View {
             .frame(width: geo.size.width, height: geo.size.height)
         }
         .background(Color.black)
+        .ignoresSafeArea()
         .preferredColorScheme(.dark)
         .onAppear { session.start() }
         .onDisappear { session.stop() }
@@ -155,11 +164,11 @@ struct ContentView: View {
     }
 
     private var bottomControls: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 10) {
             HStack {
                 Text("Dose \(Int(session.state.currentDose)) · cost \(Int(session.state.effectiveDoseCost))")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.85))
+                    .foregroundStyle(session.canDeploy ? .white.opacity(0.85) : Color.orange.opacity(0.95))
                 Spacer()
                 if session.state.combo > 1 {
                     Text("×\(session.state.combo)")
@@ -176,7 +185,6 @@ struct ContentView: View {
                 }
             }
 
-            // Dose type picker
             HStack(spacing: 8) {
                 ForEach(session.state.availableDoses, id: \.self) { type in
                     Button {
@@ -201,14 +209,53 @@ struct ContentView: View {
                 }
             }
 
-            Slider(
-                value: Binding(
-                    get: { session.state.currentDose },
-                    set: { session.setDose($0) }
-                ),
-                in: 10...700
-            )
-            .tint(session.state.doseType == .targetedLNP ? Color.orange : Color(red: 0.25, green: 0.9, blue: 0.75))
+            HStack(spacing: 6) {
+                ForEach([25.0, 50.0, 100.0, 200.0], id: \.self) { preset in
+                    Button {
+                        session.setDosePreset(preset)
+                    } label: {
+                        Text("\(Int(preset))")
+                            .font(.caption.weight(.bold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 7)
+                            .background(
+                                abs(session.state.currentDose - preset) < 1
+                                    ? Color.white.opacity(0.28)
+                                    : Color.white.opacity(0.1),
+                                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            )
+                            .foregroundStyle(.white)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            HStack(spacing: 8) {
+                Button { session.nudgeDose(factor: 0.8) } label: {
+                    Image(systemName: "minus")
+                        .frame(width: 36, height: 36)
+                        .background(Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .foregroundStyle(.white)
+                }
+                .buttonStyle(.plain)
+
+                Slider(
+                    value: Binding(
+                        get: { session.state.currentDose },
+                        set: { session.setDose($0) }
+                    ),
+                    in: 10...min(700, max(10, session.state.maxMRNA))
+                )
+                .tint(session.state.doseType == .targetedLNP ? Color.orange : Color(red: 0.25, green: 0.9, blue: 0.75))
+
+                Button { session.nudgeDose(factor: 1.25) } label: {
+                    Image(systemName: "plus")
+                        .frame(width: 36, height: 36)
+                        .background(Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .foregroundStyle(.white)
+                }
+                .buttonStyle(.plain)
+            }
 
             HStack(spacing: 10) {
                 Button(action: session.togglePause) {
@@ -263,31 +310,34 @@ struct ContentView: View {
 
     private var controlsHint: String {
 #if os(macOS)
-        "Space deploy · T dose type · P pause · timed green pulses · surges raise TMCC"
+        "Space / click field to deploy · T dose type · P pause"
 #else
-        "Hit green deploy pulses · switch LNP / Targeted LNP · survive surges"
+        "Tap field or HIT PULSE · presets for dose · survive surges"
 #endif
     }
 
     private var tutorialOverlay: some View {
-        VStack(spacing: 14) {
-            Text("CAR-T Run")
-                .font(.system(size: 34, weight: .heavy, design: .rounded))
-                .foregroundStyle(.white)
-            Text(tutorialBody)
-                .font(.callout)
-                .multilineTextAlignment(.center)
-                .foregroundStyle(.white.opacity(0.85))
-                .padding(.horizontal)
-            Button(tutorialCTA) {
-                session.showTutorial = false
+        ZStack {
+            Color.black.opacity(0.55).ignoresSafeArea()
+            VStack(spacing: 14) {
+                Text("CAR-T Run")
+                    .font(.system(size: 34, weight: .heavy, design: .rounded))
+                    .foregroundStyle(.white)
+                Text(tutorialBody)
+                    .font(.callout)
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(.white.opacity(0.85))
+                    .padding(.horizontal)
+                Button(tutorialCTA) {
+                    session.showTutorial = false
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Color(red: 0.2, green: 0.85, blue: 0.75))
             }
-            .buttonStyle(.borderedProminent)
-            .tint(Color(red: 0.2, green: 0.85, blue: 0.75))
+            .padding(28)
+            .background(.black.opacity(0.78), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .padding(24)
         }
-        .padding(28)
-        .background(.black.opacity(0.78), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .padding(24)
     }
 
     private var tutorialBody: String {
@@ -303,43 +353,85 @@ struct ContentView: View {
     }
 
     private var endOverlay: some View {
-        VStack(spacing: 16) {
-            Text(endTitle)
-                .font(.system(size: 28, weight: .bold, design: .rounded))
-                .foregroundStyle(.white)
-            Text("\(session.state.stageLabel) · Score \(Int(session.state.score))")
-                .font(.title3.monospacedDigit())
-                .foregroundStyle(.white.opacity(0.85))
-            Text("Pulses \(session.state.pulsesHit) hit / \(session.state.pulsesMissed) missed")
-                .font(.callout.monospacedDigit())
-                .foregroundStyle(.white.opacity(0.7))
-            Text(session.state.banner ?? "")
-                .font(.callout)
-                .multilineTextAlignment(.center)
-                .foregroundStyle(.white.opacity(0.7))
-                .padding(.horizontal)
+        ZStack {
+            Color.black.opacity(0.6).ignoresSafeArea()
+            VStack(spacing: 16) {
+                Text(endTitle)
+                    .font(.system(size: 28, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white)
+                // Full campaign map on end screen
+                HStack(spacing: 5) {
+                    ForEach(0..<8, id: \.self) { w in
+                        VStack(spacing: 4) {
+                            RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                .fill(worldMapFill(w))
+                                .frame(width: 28, height: 14)
+                            HStack(spacing: 2) {
+                                ForEach(0..<4, id: \.self) { s in
+                                    Circle()
+                                        .fill(endStageFill(world: w, stage: s))
+                                        .frame(width: 5, height: 5)
+                                }
+                            }
+                        }
+                    }
+                }
+                Text("\(session.state.stageLabel) · Score \(Int(session.state.score))")
+                    .font(.title3.monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.85))
+                Text("Pulses \(session.state.pulsesHit) hit / \(session.state.pulsesMissed) missed")
+                    .font(.callout.monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.7))
+                Text(session.state.banner ?? "")
+                    .font(.callout)
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(.white.opacity(0.7))
+                    .padding(.horizontal)
 
-            HStack(spacing: 12) {
-                Button("Retry", action: session.restartLevel)
-                    .buttonStyle(.bordered)
-                if session.state.phase == .won {
-                    Button(nextButtonTitle, action: session.continueCampaign)
-                        .buttonStyle(.borderedProminent)
-                        .tint(Color(red: 0.2, green: 0.85, blue: 0.75))
+                HStack(spacing: 12) {
+                    Button("Retry", action: session.restartLevel)
+                        .buttonStyle(.bordered)
+                    if session.state.phase == .won {
+                        Button(nextButtonTitle, action: session.continueCampaign)
+                            .buttonStyle(.borderedProminent)
+                            .tint(Color(red: 0.2, green: 0.85, blue: 0.75))
+                    }
                 }
             }
+            .padding(28)
+            .background(.black.opacity(0.85), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .padding(24)
         }
-        .padding(28)
-        .background(.black.opacity(0.8), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .padding(24)
+    }
+
+    private func endStageFill(world: Int, stage: Int) -> Color {
+        let idx = world * 4 + stage
+        if idx < session.state.levelIndex {
+            return Color(red: 0.3, green: 0.95, blue: 0.7)
+        }
+        if idx == session.state.levelIndex {
+            return session.state.phase == .won ? Color(red: 0.3, green: 0.95, blue: 0.7) : Color.orange
+        }
+        return Color.white.opacity(0.2)
     }
 
     private var pauseOverlay: some View {
-        Text("Paused")
-            .font(.system(size: 34, weight: .bold, design: .rounded))
-            .foregroundStyle(.white)
-            .padding(24)
+        ZStack {
+            Color.black.opacity(0.45)
+                .ignoresSafeArea()
+                .onTapGesture { session.togglePause() }
+            VStack(spacing: 12) {
+                Text("Paused")
+                    .font(.system(size: 34, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white)
+                Text("Tap to resume")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.7))
+            }
+            .padding(28)
             .background(.black.opacity(0.55), in: Capsule())
+            .allowsHitTesting(false)
+        }
     }
 
     private var endTitle: String {

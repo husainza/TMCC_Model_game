@@ -40,6 +40,12 @@ public struct MetalBattleHost: PlatformViewRepresentable {
     private func makeView(context: Context) -> MTKView {
         let view = MTKView()
         view.device = MTLCreateSystemDefaultDevice()
+        // Let SwiftUI overlays own all taps (deploy / HUD). Metal is display-only.
+#if os(iOS)
+        view.isUserInteractionEnabled = false
+#elseif os(macOS)
+        view.isPaused = false
+#endif
         let renderer = MetalRenderer(metalKitView: view)
         renderer?.update(snapshot: snapshot)
         context.coordinator.renderer = renderer
