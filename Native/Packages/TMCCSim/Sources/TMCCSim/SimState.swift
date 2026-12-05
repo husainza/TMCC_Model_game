@@ -40,6 +40,7 @@ public struct SimState: Sendable, Equatable {
     // Timed deploy pulse (hit while active for bonus / avoid penalty)
     public var pulseActive: Bool
     public var pulseTimeRemaining: Double
+    public var pulseWindowDuration: Double
     public var pulsePeriod: Double
     public var nextPulseAt: Double
     public var pulsesHit: Int
@@ -86,6 +87,7 @@ public struct SimState: Sendable, Equatable {
         isWorldBoss: Bool = false,
         pulseActive: Bool = false,
         pulseTimeRemaining: Double = 0,
+        pulseWindowDuration: Double = 3.5,
         pulsePeriod: Double = 8,
         nextPulseAt: Double = 4,
         pulsesHit: Int = 0,
@@ -129,6 +131,7 @@ public struct SimState: Sendable, Equatable {
         self.isWorldBoss = isWorldBoss
         self.pulseActive = pulseActive
         self.pulseTimeRemaining = pulseTimeRemaining
+        self.pulseWindowDuration = pulseWindowDuration
         self.pulsePeriod = pulsePeriod
         self.nextPulseAt = nextPulseAt
         self.pulsesHit = pulsesHit

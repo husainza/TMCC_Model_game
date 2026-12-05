@@ -128,7 +128,11 @@ struct ContentView: View {
             VStack(spacing: 6) {
                 labeledBar("Pressure", value: session.state.pressureMeter, tint: Color(red: 1, green: 0.4, blue: 0.25))
                 if session.state.pulseActive {
-                    labeledBar("Pulse window", value: session.state.pulseTimeRemaining / max(0.1, session.state.pulsePeriod * 0.5), tint: Color(red: 0.3, green: 1, blue: 0.55))
+                    labeledBar(
+                        "Pulse window",
+                        value: session.state.pulseTimeRemaining / max(0.1, session.state.pulseWindowDuration),
+                        tint: Color(red: 0.3, green: 1, blue: 0.55)
+                    )
                 }
                 ProgressView(value: min(1, session.state.mRNA / session.state.maxMRNA))
                     .tint(Color(red: 0.2, green: 0.95, blue: 0.55))

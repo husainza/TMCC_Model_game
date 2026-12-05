@@ -7,7 +7,8 @@ public final class Simulation: @unchecked Sendable {
     private var conversionQueue: [(dueAt: Double, ids: [UInt32], targeted: Bool)] = []
     private var rng = SystemRandomNumberGenerator()
     private var levelConfig = CampaignLevel.level(at: 0)
-    private var missedPulsePending = false
+    /// Cached once per `step` so targeted LNPs don't recompute O(n²) each.
+    private var cachedDenseCluster: SIMD2<Float>?
 
     public init(levelIndex: Int = 0) {
         self.state = SimState()
@@ -37,6 +38,7 @@ public final class Simulation: @unchecked Sendable {
             state.banner = state.levelBlurb
         }
 
+        cachedDenseCluster = nil
         updatePulse(dt: clamped)
         updateSurge(dt: clamped)
         convertPendingLNPs()
@@ -61,11 +63,21 @@ public final class Simulation: @unchecked Sendable {
         guard state.phase != .won, state.phase != .lost else { return false }
         guard state.availableDoses.contains(state.doseType) else { return false }
 
-        let cost = state.effectiveDoseCost
-        guard state.mRNA >= cost else { return false }
+        let fullCost = state.effectiveDoseCost
+        var doseUsed = state.currentDose
+        var cost = fullCost
+
+        // During a deploy pulse, if mRNA is short, still fire a reduced dose so
+        // timing skill isn't punished by resource starvation.
+        if state.mRNA < cost {
+            guard state.pulseActive, state.mRNA >= 10 else { return false }
+            let affordRatio = state.mRNA / max(1, cost)
+            doseUsed = max(10, state.currentDose * affordRatio)
+            cost = state.mRNA
+        }
         state.mRNA -= cost
 
-        let count = min(80, max(1, Int(state.currentDose / 10)))
+        let count = min(80, max(1, Int(doseUsed / 10)))
         var ids: [UInt32] = []
         ids.reserveCapacity(count)
 
@@ -105,10 +117,11 @@ public final class Simulation: @unchecked Sendable {
             state.pulsesHit += 1
             state.score += 250
             state.pressureMeter = max(0, state.pressureMeter - 0.18)
-            state.banner = targeted ? "Pulse + Targeted LNP!" : "Pulse deploy!"
+            state.banner = doseUsed < state.currentDose
+                ? "Pulse (partial dose)"
+                : (targeted ? "Pulse + Targeted LNP!" : "Pulse deploy!")
             state.pulseActive = false
             state.pulseTimeRemaining = 0
-            missedPulsePending = false
             state.nextPulseAt = state.elapsedSeconds + levelConfig.pulsePeriod
         } else {
             state.banner = targeted ? "Targeted LNP deployed" : "LNP deployed"
@@ -218,11 +231,13 @@ public final class Simulation: @unchecked Sendable {
             timeRemaining: level.timeLimit,
             availableDoses: level.availableDoses,
             isWorldBoss: level.isWorldBoss,
+            pulseWindowDuration: level.pulseDuration,
             pulsePeriod: level.pulsePeriod,
             nextPulseAt: 3.5,
             nextSurgeAt: level.surgePeriod * 0.65
         )
         conversionQueue.removeAll()
+        cachedDenseCluster = nil
         seedBCells(count: level.startingBCells)
         refreshCounts()
         if level.levelInWorld == 0 {
@@ -252,8 +267,8 @@ public final class Simulation: @unchecked Sendable {
         if state.elapsedSeconds >= state.nextPulseAt {
             state.pulseActive = true
             state.pulseTimeRemaining = levelConfig.pulseDuration
+            state.pulseWindowDuration = levelConfig.pulseDuration
             state.banner = "DEPLOY PULSE — tap now"
-            missedPulsePending = true
         }
     }
 
@@ -273,23 +288,31 @@ public final class Simulation: @unchecked Sendable {
             state.pressureMeter = min(1, state.pressureMeter + 0.2)
             state.banner = "B-cell surge!"
             state.shake = min(1.6, state.shake + 0.4)
-            // Burst spawn
-            let burst = 3 + levelConfig.index
+            // Burst spawn — hard cap so late worlds stay playable
+            let burst = min(8, 3 + levelConfig.index / 4)
             for _ in 0..<burst { spawnEdgeBCell() }
         }
-        // Continuous pressure creep
-        state.pressureMeter = min(1, state.pressureMeter + dt * (0.01 + Double(levelConfig.index) * 0.004))
+        // Soft continuous pressure creep (recoverable via kills / pulse hits)
+        state.pressureMeter = min(1, state.pressureMeter + dt * (0.004 + Double(levelConfig.index) * 0.0015))
         state.tmccWave = 0.5 + 0.5 * sin(state.elapsedSeconds * (0.35 + Double(levelConfig.index) * 0.08))
     }
 
     // MARK: - Deploy helpers
 
     private func densestBCellCluster() -> SIMD2<Float> {
+        if let cached = cachedDenseCluster { return cached }
         let cells = state.entities.filter { $0.kind == .bCell && $0.isAlive }
-        guard !cells.isEmpty else { return state.worldSize * 0.5 }
+        guard !cells.isEmpty else {
+            cachedDenseCluster = state.worldSize * 0.5
+            return cachedDenseCluster!
+        }
+        // Sample candidates to keep O(k·n) instead of full O(n²) on huge boards.
+        let stride = max(1, cells.count / 24)
         var best = cells[0].position
         var bestScore: Float = -1
-        for candidate in cells {
+        var i = 0
+        while i < cells.count {
+            let candidate = cells[i]
             var score: Float = 0
             for other in cells {
                 let d = simd_distance(candidate.position, other.position)
@@ -299,7 +322,9 @@ public final class Simulation: @unchecked Sendable {
                 bestScore = score
                 best = candidate.position
             }
+            i += stride
         }
+        cachedDenseCluster = best
         return best
     }
 
@@ -446,7 +471,7 @@ public final class Simulation: @unchecked Sendable {
                 state.combo += 1
                 state.lastKillTime = state.elapsedSeconds
                 state.score += 100 * (1 + Double(state.combo) * 0.1)
-                state.pressureMeter = max(0, state.pressureMeter - 0.02)
+                state.pressureMeter = max(0, state.pressureMeter - 0.045)
                 state.shake = min(1.8, state.shake + 0.2)
                 if hunter.killCount >= hunter.maxKills {
                     hunter.life = 0
@@ -503,6 +528,8 @@ public final class Simulation: @unchecked Sendable {
 
     private func repopulateBCells(dt: Float) {
         let living = state.entities.filter { $0.kind == .bCell && $0.isAlive }.count
+        // Once the board is cleared, do not respawn — let win evaluate.
+        guard living > 0 else { return }
         let cap = 150 + levelConfig.index * 8
         guard living < cap else { return }
 
@@ -597,10 +624,9 @@ public final class Simulation: @unchecked Sendable {
             return
         }
 
+        // Clear when B-cells are gone — don't force waiting for CAR-T/LNP to expire.
         let b = state.entities.filter { $0.kind == .bCell && $0.isAlive }.count
-        let carts = state.entities.filter { $0.kind == .carT && $0.isAlive }.count
-        let lnps = state.entities.filter { $0.kind == .lnp && $0.isAlive }.count
-        if b == 0, carts == 0, lnps == 0, conversionQueue.isEmpty {
+        if b == 0 {
             state.phase = .won
             let bonus = Int(state.timeRemaining * 10) + state.pulsesHit * 100
             state.score += Double(bonus)

@@ -5,7 +5,9 @@ import TMCCSim
 /// Owns the simulation clock, audio, and input → campaign actions.
 @MainActor
 final class BattleSession: ObservableObject {
-    let simulation = Simulation(levelIndex: 0)
+    private static let progressKey = "cart.maxUnlockedLevel"
+
+    let simulation: Simulation
     let input = InputRouter()
     let audio = GameAudio()
 
@@ -22,14 +24,23 @@ final class BattleSession: ObservableObject {
     private var lastPhase: GamePhase = .loading
     private var lastKillCount = 0
 
+    init() {
+        let unlocked = UserDefaults.standard.integer(forKey: Self.progressKey)
+        let start = min(max(0, unlocked), CampaignLevel.totalLevels - 1)
+        simulation = Simulation(levelIndex: start)
+        showTutorial = start == 0
+    }
+
     var state: SimState { simulation.state }
 
     var canDeploy: Bool {
-        !state.isPaused
-            && state.phase != .won
-            && state.phase != .lost
-            && state.mRNA >= state.effectiveDoseCost
-            && state.availableDoses.contains(state.doseType)
+        guard !state.isPaused,
+              state.phase != .won,
+              state.phase != .lost,
+              state.availableDoses.contains(state.doseType) else { return false }
+        if state.mRNA >= state.effectiveDoseCost { return true }
+        // Pulse window: allow partial dose once mRNA ≥ 10
+        return state.pulseActive && state.mRNA >= 10
     }
 
     var tmccBand: TMCCBand { TMCCBand.band(for: state.tmccLevel) }
@@ -123,7 +134,10 @@ final class BattleSession: ObservableObject {
         if state.pulseActive, !lastPulseActive { audio.playPulse() }
         if state.surgeActive, !lastSurgeActive { audio.playSurge() }
         if state.totalKills > lastKillCount { audio.playKill() }
-        if state.phase == .won, lastPhase != .won { audio.playWin() }
+        if state.phase == .won, lastPhase != .won {
+            audio.playWin()
+            persistProgressOnWin()
+        }
         if state.phase == .lost, lastPhase != .lost { audio.playLose() }
 
         audio.setIntensity(0.3 + state.tmccLevel * 0.35 + (state.surgeActive ? 0.25 : 0) + (state.pulseActive ? 0.2 : 0))
@@ -133,6 +147,14 @@ final class BattleSession: ObservableObject {
         lastPhase = state.phase
         lastKillCount = state.totalKills
         publish()
+    }
+
+    private func persistProgressOnWin() {
+        let next = min(state.levelIndex + 1, CampaignLevel.totalLevels - 1)
+        let current = UserDefaults.standard.integer(forKey: Self.progressKey)
+        if next > current {
+            UserDefaults.standard.set(next, forKey: Self.progressKey)
+        }
     }
 
     private func publish() {
