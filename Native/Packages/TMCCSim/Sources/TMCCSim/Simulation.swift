@@ -12,6 +12,11 @@ public final class Simulation: @unchecked Sendable {
     /// Claimed B-cell targets for CAR-T hunt, rebuilt once per entity pass.
     private var claimedTargets: Set<UInt32> = []
     private var entityIndexByID: [UInt32: Int] = [:]
+    private var reduceMotion = false
+
+    public func setReduceMotion(_ enabled: Bool) {
+        reduceMotion = enabled
+    }
 
     public init(levelIndex: Int = 0) {
         self.state = SimState()
@@ -209,7 +214,7 @@ public final class Simulation: @unchecked Sendable {
             sprites: sprites,
             links: links,
             tmccLevel: tmccVisual,
-            shake: state.shake,
+            shake: reduceMotion ? 0 : state.shake,
             worldSize: state.worldSize
         )
     }
@@ -550,13 +555,13 @@ public final class Simulation: @unchecked Sendable {
         let living = state.entities.filter { $0.kind == .bCell && $0.isAlive }.count
         // Once the board is cleared, do not respawn — let win evaluate.
         guard living > 0 else { return }
-        let cap = 150 + levelConfig.index * 8
+        let cap = min(130, 55 + levelConfig.index * 2)
         guard living < cap else { return }
 
         let pressure = 1 - Double(living) / Double(max(40, levelConfig.startingBCells))
-        var rate = (0.05 + pressure * 0.12) * 60 * levelConfig.repopMultiplier
-        rate *= 1 + state.pressureMeter * 0.8
-        if state.surgeActive { rate *= 2.4 }
+        var rate = (0.04 + pressure * 0.10) * 60 * levelConfig.repopMultiplier
+        rate *= 1 + state.pressureMeter * 0.55
+        if state.surgeActive { rate *= 1.9 }
         if Double.random(in: 0...1, using: &rng) < rate * Double(dt) {
             spawnEdgeBCell()
         }
@@ -599,18 +604,20 @@ public final class Simulation: @unchecked Sendable {
 
     private func regenerateMRNA(dt: Double) {
         if state.mRNA < state.maxMRNA {
-            let regen = 28 * dt * (state.pulseActive ? 1.25 : 1)
+            // Slightly faster regen on later stages so pulse windows stay actionable.
+            let lateBoost = 1.0 + Double(levelConfig.index) * 0.012
+            let regen = 30 * dt * lateBoost * (state.pulseActive ? 1.35 : 1)
             state.mRNA = min(state.maxMRNA, state.mRNA + regen)
         }
     }
 
     private func updateTMCC() {
         let b = Double(state.entities.filter { $0.kind == .bCell && $0.isAlive }.count)
-        var level = (b / 100) * levelConfig.tmccMultiplier
-        level += state.pressureMeter * 0.35
-        level += state.tmccWave * 0.15 * Double(levelConfig.index + 1) / 6
-        if state.surgeActive { level += 0.25 }
-        state.tmccLevel = min(1.8, max(0, level))
+        var level = (b / 110) * levelConfig.tmccMultiplier
+        level += state.pressureMeter * 0.28
+        level += state.tmccWave * 0.10 * Double(min(levelConfig.index, 20) + 1) / 8
+        if state.surgeActive { level += 0.2 }
+        state.tmccLevel = min(1.6, max(0, level))
     }
 
     private func updatePhases() {

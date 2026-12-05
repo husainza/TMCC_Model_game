@@ -63,16 +63,17 @@ public struct CampaignLevel: Sendable, Equatable, Identifiable {
         let within = Double(l) / 3.0 // 0…1 inside world
 
         // Difficulty curves — Mario-like: each world steps up; stage 4 is a boss spike.
-        let boss: Double = l == 3 ? 1.18 : 1.0
-        let startingBCells = Int((38 + progress * 110 + within * 12) * boss)
-        let startingMRNA = min(700, 480 + progress * 180 + (l == 0 ? 40 : 0))
-        let maxMRNA = min(700, 580 + progress * 120)
-        let repop = (0.32 + progress * 1.45 + within * 0.18) * boss
-        let tmcc = (0.4 + progress * 1.25 + within * 0.15) * boss
-        let timeLimit = max(70, 125 - progress * 45 - within * 8 - (l == 3 ? 5 : 0))
-        let pulsePeriod = max(3.8, 8.2 - progress * 3.8 - within * 0.6)
-        let pulseDuration = max(1.15, 3.6 - progress * 2.1 - within * 0.35)
-        let surgePeriod = max(9, 42 - progress * 28 - within * 4)
+        // Late worlds ease slightly so W7–W8 stay tense but completable (adversarial pass 4).
+        let boss: Double = l == 3 ? 1.15 : 1.0
+        let startingBCells = Int((36 + progress * 85 + within * 10) * boss)
+        let startingMRNA = min(700, 500 + progress * 160 + (l == 0 ? 40 : 0))
+        let maxMRNA = min(700, 600 + progress * 100)
+        let repop = (0.30 + progress * 1.05 + within * 0.14) * boss
+        let tmcc = (0.38 + progress * 0.95 + within * 0.12) * boss
+        let timeLimit = max(85, 130 - progress * 38 - within * 6 - (l == 3 ? 4 : 0))
+        let pulsePeriod = max(4.2, 8.2 - progress * 3.2 - within * 0.5)
+        let pulseDuration = max(1.45, 3.6 - progress * 1.7 - within * 0.28)
+        let surgePeriod = max(12, 42 - progress * 24 - within * 3.5)
 
         let targetedUnlocked = w >= 2 // World 3 onward
         let doses: [DoseType] = targetedUnlocked ? [.standardLNP, .targetedLNP] : [.standardLNP]
@@ -109,7 +110,7 @@ public struct CampaignLevel: Sendable, Equatable, Identifiable {
             levelInWorld: l,
             name: name,
             blurb: blurb,
-            startingBCells: min(160, startingBCells),
+            startingBCells: min(120, startingBCells),
             startingMRNA: startingMRNA,
             maxMRNA: maxMRNA,
             repopMultiplier: repop,

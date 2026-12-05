@@ -2,6 +2,12 @@ import Combine
 import Foundation
 import TMCCSim
 
+#if os(iOS)
+import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
+
 /// Owns the simulation clock, audio, and input → campaign actions.
 @MainActor
 final class BattleSession: ObservableObject {
@@ -23,6 +29,11 @@ final class BattleSession: ObservableObject {
     private var lastSurgeActive = false
     private var lastPhase: GamePhase = .loading
     private var lastKillCount = 0
+#if os(iOS)
+    private let lightHaptic = UIImpactFeedbackGenerator(style: .light)
+    private let mediumHaptic = UIImpactFeedbackGenerator(style: .medium)
+    private let heavyHaptic = UIImpactFeedbackGenerator(style: .heavy)
+#endif
 
     init() {
         let unlocked = UserDefaults.standard.integer(forKey: Self.progressKey)
@@ -30,6 +41,7 @@ final class BattleSession: ObservableObject {
         simulation = Simulation(levelIndex: start)
         // Always show a brief continue/start card so progress is obvious.
         showTutorial = true
+        syncAccessibility()
     }
 
     var state: SimState { simulation.state }
@@ -47,10 +59,16 @@ final class BattleSession: ObservableObject {
     var tmccBand: TMCCBand { TMCCBand.band(for: state.tmccLevel) }
 
     func start() {
+        syncAccessibility()
         input.start()
         audio.start()
         lastDate = Date()
         snapshot = simulation.renderSnapshot()
+#if os(iOS)
+        lightHaptic.prepare()
+        mediumHaptic.prepare()
+        heavyHaptic.prepare()
+#endif
         displayLink = Timer.publish(every: 1.0 / 60.0, on: .main, in: .common)
             .autoconnect()
             .sink { [weak self] date in
@@ -62,6 +80,14 @@ final class BattleSession: ObservableObject {
             .sink { [weak self] event in
                 self?.handle(event)
             }
+    }
+
+    func syncAccessibility() {
+#if os(iOS)
+        simulation.setReduceMotion(UIAccessibility.isReduceMotionEnabled)
+#elseif os(macOS)
+        simulation.setReduceMotion(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+#endif
     }
 
     func stop() {
@@ -80,7 +106,12 @@ final class BattleSession: ObservableObject {
         guard simulation.deploy() else { return }
         showTutorial = false
         audio.playDeploy(targeted: targeted)
-        if pulse { audio.playPulse() }
+        if pulse {
+            audio.playPulse()
+            haptic(.heavy)
+        } else {
+            haptic(targeted ? .medium : .light)
+        }
         publish()
     }
 
@@ -143,15 +174,25 @@ final class BattleSession: ObservableObject {
         lastDate = date
         simulation.step(dt: dt)
 
-        // Audio reactions to evolving systems
-        if state.pulseActive, !lastPulseActive { audio.playPulse() }
-        if state.surgeActive, !lastSurgeActive { audio.playSurge() }
+        // Audio / haptic reactions to evolving systems
+        if state.pulseActive, !lastPulseActive {
+            audio.playPulse()
+            haptic(.medium)
+        }
+        if state.surgeActive, !lastSurgeActive {
+            audio.playSurge()
+            haptic(.heavy)
+        }
         if state.totalKills > lastKillCount { audio.playKill() }
         if state.phase == .won, lastPhase != .won {
             audio.playWin()
+            haptic(.medium)
             persistProgressOnWin()
         }
-        if state.phase == .lost, lastPhase != .lost { audio.playLose() }
+        if state.phase == .lost, lastPhase != .lost {
+            audio.playLose()
+            haptic(.heavy)
+        }
 
         audio.setIntensity(0.3 + state.tmccLevel * 0.35 + (state.surgeActive ? 0.25 : 0) + (state.pulseActive ? 0.2 : 0))
 
@@ -193,5 +234,18 @@ final class BattleSession: ObservableObject {
         case .pointerMoved, .primaryDown, .primaryUp:
             break
         }
+    }
+
+    private enum HapticKind { case light, medium, heavy }
+
+    private func haptic(_ kind: HapticKind) {
+#if os(iOS)
+        guard !UIAccessibility.isReduceMotionEnabled else { return }
+        switch kind {
+        case .light: lightHaptic.impactOccurred(intensity: 0.7)
+        case .medium: mediumHaptic.impactOccurred(intensity: 0.9)
+        case .heavy: heavyHaptic.impactOccurred(intensity: 1.0)
+        }
+#endif
     }
 }

@@ -50,9 +50,16 @@ vertex CellVertexOut cell_vertex(uint vid [[vertex_id]],
     float shakeY = cos(frame.time * 33.0 + s.position.x * 0.02) * frame.shake * 6.0;
     float2 world = s.position + local * s.radius * 1.35 + float2(shakeX, shakeY);
 
+    // Letterbox / pillarbox so cells stay circular on portrait phones.
+    float worldAspect = frame.worldSize.x / max(frame.worldSize.y, 1.0);
+    float viewAspect = frame.viewportSize.x / max(frame.viewportSize.y, 1.0);
+    float2 fit = viewAspect > worldAspect
+        ? float2(worldAspect / viewAspect, 1.0)
+        : float2(1.0, viewAspect / worldAspect);
+
     float2 ndc;
-    ndc.x = (world.x / frame.worldSize.x) * 2.0 - 1.0;
-    ndc.y = 1.0 - (world.y / frame.worldSize.y) * 2.0;
+    ndc.x = ((world.x / frame.worldSize.x) * 2.0 - 1.0) * fit.x;
+    ndc.y = (1.0 - (world.y / frame.worldSize.y) * 2.0) * fit.y;
 
     CellVertexOut out;
     out.position = float4(ndc, 0, 1);

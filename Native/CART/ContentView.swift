@@ -1,6 +1,9 @@
 import SwiftUI
 import TMCCSim
 import TMCCMetal
+#if os(iOS)
+import UIKit
+#endif
 
 struct ContentView: View {
     @StateObject private var session = BattleSession()
@@ -59,6 +62,11 @@ struct ContentView: View {
         .preferredColorScheme(.dark)
         .onAppear { session.start() }
         .onDisappear { session.stop() }
+#if os(iOS)
+        .onReceive(NotificationCenter.default.publisher(for: UIAccessibility.reduceMotionStatusDidChangeNotification)) { _ in
+            session.syncAccessibility()
+        }
+#endif
         .animation(.easeOut(duration: 0.2), value: session.state.pulseActive)
         .animation(.easeOut(duration: 0.25), value: session.state.banner)
         .animation(.easeOut(duration: 0.2), value: session.state.phase)
@@ -297,6 +305,8 @@ struct ContentView: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(!session.canDeploy)
+                .accessibilityLabel(session.state.pulseActive ? "Hit deploy pulse" : "Deploy \(session.state.doseType.title)")
+                .accessibilityHint("Spends mRNA to launch lipid nanoparticles")
             }
 
             Text(controlsHint)
