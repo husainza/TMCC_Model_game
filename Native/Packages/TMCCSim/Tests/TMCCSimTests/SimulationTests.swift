@@ -14,7 +14,6 @@ final class SimulationTests: XCTestCase {
     func testDeployFailsWithoutMRNA() {
         let sim = Simulation(levelIndex: 0)
         sim.setDose(700)
-        // Drain mRNA
         while sim.state.mRNA >= sim.state.effectiveDoseCost {
             _ = sim.deploy()
         }
@@ -46,17 +45,33 @@ final class SimulationTests: XCTestCase {
         XCTAssertEqual(sim.state.currentDose, 700, accuracy: 0.001)
     }
 
-    func testCampaignLevelsProgressEasyToHard() {
-        let levels = CampaignLevel.campaign
-        XCTAssertEqual(levels.count, 6)
-        XCTAssertLessThan(levels[0].tmccMultiplier, levels[5].tmccMultiplier)
-        XCTAssertLessThan(levels[0].repopMultiplier, levels[5].repopMultiplier)
-        XCTAssertFalse(levels[0].availableDoses.contains(.targetedLNP))
-        XCTAssertTrue(levels[2].availableDoses.contains(.targetedLNP))
+    func testEightWorldsFourLevels() {
+        XCTAssertEqual(CampaignWorld.worlds.count, 8)
+        XCTAssertEqual(CampaignLevel.levelsPerWorld, 4)
+        XCTAssertEqual(CampaignLevel.totalLevels, 32)
+        XCTAssertEqual(CampaignLevel.campaign.count, 32)
+
+        let first = CampaignLevel.level(at: 0)
+        XCTAssertEqual(first.worldIndex, 0)
+        XCTAssertEqual(first.levelInWorld, 0)
+        XCTAssertEqual(first.stageLabel, "W1-1")
+        XCTAssertFalse(first.availableDoses.contains(.targetedLNP))
+
+        let world3 = CampaignLevel.level(at: 8) // W3-1
+        XCTAssertEqual(world3.worldIndex, 2)
+        XCTAssertTrue(world3.availableDoses.contains(.targetedLNP))
+
+        let boss = CampaignLevel.level(at: 3)
+        XCTAssertTrue(boss.isWorldBoss)
+
+        let last = CampaignLevel.level(at: 31)
+        XCTAssertTrue(last.isFinal)
+        XCTAssertGreaterThan(last.tmccMultiplier, first.tmccMultiplier)
+        XCTAssertGreaterThan(last.repopMultiplier, first.repopMultiplier)
     }
 
     func testTargetedCostsMore() {
-        let sim = Simulation(levelIndex: 2)
+        let sim = Simulation(levelIndex: 8) // World 3
         sim.setDose(100)
         sim.setDoseType(.standardLNP)
         let standard = sim.state.effectiveDoseCost

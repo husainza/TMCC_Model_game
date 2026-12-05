@@ -68,17 +68,53 @@ struct ContentView: View {
                         )
                     )
                 Spacer()
-                Text("LV \(session.state.levelIndex + 1)/\(CampaignLevel.campaign.count)")
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(.white.opacity(0.8))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(Color.white.opacity(0.1), in: Capsule())
+                HStack(spacing: 6) {
+                    Text(session.state.stageLabel)
+                        .font(.caption.weight(.black))
+                        .foregroundStyle(.black)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(
+                            LinearGradient(
+                                colors: session.state.isWorldBoss
+                                    ? [Color.orange, Color.yellow]
+                                    : [Color(red: 0.3, green: 0.95, blue: 0.75), Color.cyan],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            ),
+                            in: Capsule()
+                        )
+                    Text("World \(session.state.worldIndex + 1)/8")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.white.opacity(0.8))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Color.white.opacity(0.1), in: Capsule())
+                }
             }
 
             Text(session.state.levelName)
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.white.opacity(0.85))
+            // Mario-style 4-dot stage progress in current world
+            HStack(spacing: 6) {
+                ForEach(0..<4, id: \.self) { i in
+                    Circle()
+                        .fill(i <= session.state.levelInWorld
+                              ? (i == 3 ? Color.orange : Color(red: 0.3, green: 0.95, blue: 0.7))
+                              : Color.white.opacity(0.2))
+                        .frame(width: i == 3 ? 12 : 8, height: i == 3 ? 12 : 8)
+                        .overlay {
+                            if i == session.state.levelInWorld {
+                                Circle().stroke(Color.white.opacity(0.9), lineWidth: 1.5)
+                            }
+                        }
+                }
+                Text(session.state.isWorldBoss ? "BOSS" : "Stage \(session.state.levelInWorld + 1)")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(.white.opacity(0.55))
+                Spacer()
+            }
 
             HStack(spacing: 8) {
                 metric("Time", value: timeString(session.state.timeRemaining), accent: session.state.timeRemaining < 20 ? .orange : .white)
@@ -236,15 +272,15 @@ struct ContentView: View {
 
     private var tutorialOverlay: some View {
         VStack(spacing: 14) {
-            Text("CAR-T Campaign")
+            Text("CAR-T Run")
                 .font(.system(size: 34, weight: .heavy, design: .rounded))
                 .foregroundStyle(.white)
-            Text("6 linear levels, easy → hard.\nHit timed DEPLOY PULSES.\nUse LNP, then Targeted LNP when unlocked.\nB-cell surges and TMCC evolve while you play.")
+            Text("8 worlds · 4 stages each (32 total).\nWorld 1 is easy — World 8 is brutal.\nHit timed DEPLOY PULSES.\nTargeted LNPs unlock in World 3.\nStage 4 of every world is a boss.")
                 .font(.callout)
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.white.opacity(0.85))
                 .padding(.horizontal)
-            Button("Begin Level 1") {
+            Button("Start World 1") {
                 session.showTutorial = false
             }
             .buttonStyle(.borderedProminent)
@@ -257,14 +293,15 @@ struct ContentView: View {
 
     private var endOverlay: some View {
         VStack(spacing: 16) {
-            Text(session.state.phase == .won
-                 ? (session.state.levelIndex >= CampaignLevel.campaign.count - 1 ? "Campaign Cleared" : "Level Cleared")
-                 : "Level Failed")
+            Text(endTitle)
                 .font(.system(size: 28, weight: .bold, design: .rounded))
                 .foregroundStyle(.white)
-            Text("Score \(Int(session.state.score)) · Pulses \(session.state.pulsesHit) hit / \(session.state.pulsesMissed) missed")
+            Text("\(session.state.stageLabel) · Score \(Int(session.state.score))")
                 .font(.title3.monospacedDigit())
                 .foregroundStyle(.white.opacity(0.85))
+            Text("Pulses \(session.state.pulsesHit) hit / \(session.state.pulsesMissed) missed")
+                .font(.callout.monospacedDigit())
+                .foregroundStyle(.white.opacity(0.7))
             Text(session.state.banner ?? "")
                 .font(.callout)
                 .multilineTextAlignment(.center)
@@ -275,7 +312,7 @@ struct ContentView: View {
                 Button("Retry", action: session.restartLevel)
                     .buttonStyle(.bordered)
                 if session.state.phase == .won {
-                    Button(session.state.levelIndex >= CampaignLevel.campaign.count - 1 ? "Play Again" : "Next Level", action: session.continueCampaign)
+                    Button(nextButtonTitle, action: session.continueCampaign)
                         .buttonStyle(.borderedProminent)
                         .tint(Color(red: 0.2, green: 0.85, blue: 0.75))
                 }
@@ -292,6 +329,19 @@ struct ContentView: View {
             .foregroundStyle(.white)
             .padding(24)
             .background(.black.opacity(0.55), in: Capsule())
+    }
+
+    private var endTitle: String {
+        if session.state.phase != .won { return "Stage Failed" }
+        if session.state.levelIndex >= CampaignLevel.totalLevels - 1 { return "All Worlds Cleared" }
+        if session.state.isWorldBoss { return "World Cleared" }
+        return "Stage Cleared"
+    }
+
+    private var nextButtonTitle: String {
+        if session.state.levelIndex >= CampaignLevel.totalLevels - 1 { return "Play Again" }
+        if session.state.isWorldBoss { return "Next World" }
+        return "Next Stage"
     }
 
     private var tmccColor: Color {

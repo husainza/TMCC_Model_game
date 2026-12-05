@@ -24,13 +24,18 @@ public struct SimState: Sendable, Equatable {
     public var lastKillTime: Double
     public var banner: String?
 
-    // Campaign
+    // Campaign (8 worlds × 4 levels)
     public var levelIndex: Int
+    public var worldIndex: Int
+    public var levelInWorld: Int
+    public var stageLabel: String
     public var levelName: String
     public var levelBlurb: String
+    public var worldName: String
     public var timeLimit: Double
     public var timeRemaining: Double
     public var availableDoses: [DoseType]
+    public var isWorldBoss: Bool
 
     // Timed deploy pulse (hit while active for bonus / avoid penalty)
     public var pulseActive: Bool
@@ -69,11 +74,16 @@ public struct SimState: Sendable, Equatable {
         lastKillTime: Double = 0,
         banner: String? = nil,
         levelIndex: Int = 0,
-        levelName: String = "Tutorial Clearance",
+        worldIndex: Int = 0,
+        levelInWorld: Int = 0,
+        stageLabel: String = "W1-1",
+        levelName: String = "World 1 · Warm-up",
         levelBlurb: String = "",
+        worldName: String = "World 1 — Quiet Marrow",
         timeLimit: Double = 120,
         timeRemaining: Double = 120,
         availableDoses: [DoseType] = [.standardLNP],
+        isWorldBoss: Bool = false,
         pulseActive: Bool = false,
         pulseTimeRemaining: Double = 0,
         pulsePeriod: Double = 8,
@@ -107,11 +117,16 @@ public struct SimState: Sendable, Equatable {
         self.lastKillTime = lastKillTime
         self.banner = banner
         self.levelIndex = levelIndex
+        self.worldIndex = worldIndex
+        self.levelInWorld = levelInWorld
+        self.stageLabel = stageLabel
         self.levelName = levelName
         self.levelBlurb = levelBlurb
+        self.worldName = worldName
         self.timeLimit = timeLimit
         self.timeRemaining = timeRemaining
         self.availableDoses = availableDoses
+        self.isWorldBoss = isWorldBoss
         self.pulseActive = pulseActive
         self.pulseTimeRemaining = pulseTimeRemaining
         self.pulsePeriod = pulsePeriod

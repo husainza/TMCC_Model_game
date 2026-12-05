@@ -1,9 +1,30 @@
 import Foundation
 
-/// Linear campaign rung: easy early, punishing later.
-public struct CampaignLevel: Sendable, Equatable, Identifiable {
+/// Mario Run–style map: 8 worlds × 4 levels = 32 stages, easy → hard.
+public struct CampaignWorld: Sendable, Equatable, Identifiable {
     public var id: Int { index }
     public let index: Int
+    public let name: String
+    public let theme: String
+
+    public static let worlds: [CampaignWorld] = [
+        .init(index: 0, name: "World 1 — Quiet Marrow", theme: "Gentle training ground"),
+        .init(index: 1, name: "World 2 — Rising Tide", theme: "Repopulation wakes"),
+        .init(index: 2, name: "World 3 — Target Range", theme: "Targeted LNPs unlock"),
+        .init(index: 3, name: "World 4 — Clearance Coast", theme: "TMCC waves roll in"),
+        .init(index: 4, name: "World 5 — Surge Canyon", theme: "Surges hit hard"),
+        .init(index: 5, name: "World 6 — Pulse Rapids", theme: "Tight deploy windows"),
+        .init(index: 6, name: "World 7 — Burden Peak", theme: "Homeostasis on overdrive"),
+        .init(index: 7, name: "World 8 — Final Protocol", theme: "Everything evolves fast")
+    ]
+}
+
+public struct CampaignLevel: Sendable, Equatable, Identifiable {
+    public var id: Int { index }
+    /// Global 0…31 index.
+    public let index: Int
+    public let worldIndex: Int
+    public let levelInWorld: Int
     public let name: String
     public let blurb: String
     public let startingBCells: Int
@@ -12,15 +33,100 @@ public struct CampaignLevel: Sendable, Equatable, Identifiable {
     public let repopMultiplier: Double
     public let tmccMultiplier: Double
     public let timeLimit: Double
-    /// Seconds between timed deploy pulses the player should hit.
     public let pulsePeriod: Double
     public let pulseDuration: Double
     public let surgePeriod: Double
     public let availableDoses: [DoseType]
     public let unlockTargetedAtStart: Bool
 
+    public var world: CampaignWorld { CampaignWorld.worlds[worldIndex] }
+    public var stageLabel: String { "W\(worldIndex + 1)-\(levelInWorld + 1)" }
+    public var isWorldBoss: Bool { levelInWorld == 3 }
+    public var isFinal: Bool { index >= CampaignLevel.totalLevels - 1 }
+
+    public static let levelsPerWorld = 4
+    public static let worldCount = 8
+    public static var totalLevels: Int { worldCount * levelsPerWorld }
+
+    public static let campaign: [CampaignLevel] = (0..<totalLevels).map { make(index: $0) }
+
+    public static func level(at index: Int) -> CampaignLevel {
+        let clamped = min(max(0, index), totalLevels - 1)
+        return campaign[clamped]
+    }
+
+    public static func make(index: Int) -> CampaignLevel {
+        let w = index / levelsPerWorld
+        let l = index % levelsPerWorld
+        let world = CampaignWorld.worlds[w]
+        let progress = Double(index) / Double(max(1, totalLevels - 1)) // 0…1
+        let within = Double(l) / 3.0 // 0…1 inside world
+
+        // Difficulty curves — Mario-like: each world steps up; stage 4 is a boss spike.
+        let boss: Double = l == 3 ? 1.18 : 1.0
+        let startingBCells = Int((38 + progress * 110 + within * 12) * boss)
+        let startingMRNA = min(700, 480 + progress * 180 + (l == 0 ? 40 : 0))
+        let maxMRNA = min(700, 580 + progress * 120)
+        let repop = (0.32 + progress * 1.45 + within * 0.18) * boss
+        let tmcc = (0.4 + progress * 1.25 + within * 0.15) * boss
+        let timeLimit = max(70, 125 - progress * 45 - within * 8 - (l == 3 ? 5 : 0))
+        let pulsePeriod = max(3.8, 8.2 - progress * 3.8 - within * 0.6)
+        let pulseDuration = max(1.15, 3.6 - progress * 2.1 - within * 0.35)
+        let surgePeriod = max(9, 42 - progress * 28 - within * 4)
+
+        let targetedUnlocked = w >= 2 // World 3 onward
+        let doses: [DoseType] = targetedUnlocked ? [.standardLNP, .targetedLNP] : [.standardLNP]
+
+        let stageNames = [
+            ["Warm-up", "First Spark", "Steady Hands", "Marrow Gate"],
+            ["Ripple", "Undertow", "Crest", "Tide Boss"],
+            ["Lock-On", "Cluster Hunt", "Precision", "Range Boss"],
+            ["Trough", "Swell", "Breakwater", "Coast Boss"],
+            ["Echo", "Cliffside", "Aftershock", "Canyon Boss"],
+            ["Metronome", "Staccato", "Dash Pulse", "Rapids Boss"],
+            ["Ascent", "Thin Air", "Overburden", "Peak Boss"],
+            ["Protocol A", "Protocol B", "Protocol C", "Final Gate"]
+        ]
+
+        let blurbs = [
+            "Learn deploy pulses. Slow TMCC. Standard LNP only.",
+            "Repopulation rises. Keep pressure without panic.",
+            "Targeted LNPs unlocked — aim at dense B-cell pockets.",
+            "TMCC waves crest and fall. Dose in the troughs.",
+            "Surges hit hard. Survive the canyon floods.",
+            "Pulse windows shrink. Timing is everything.",
+            "Homeostasis screams. Missed pulses punish hard.",
+            "Final protocol. Mix dose types under a tight clock."
+        ]
+
+        let name = "\(world.name.components(separatedBy: " — ").first ?? "World \(w + 1)") · \(stageNames[w][l])"
+        var blurb = blurbs[w]
+        if l == 3 { blurb = "Boss stage — " + blurb }
+
+        return CampaignLevel(
+            index: index,
+            worldIndex: w,
+            levelInWorld: l,
+            name: name,
+            blurb: blurb,
+            startingBCells: min(160, startingBCells),
+            startingMRNA: startingMRNA,
+            maxMRNA: maxMRNA,
+            repopMultiplier: repop,
+            tmccMultiplier: tmcc,
+            timeLimit: timeLimit,
+            pulsePeriod: pulsePeriod,
+            pulseDuration: pulseDuration,
+            surgePeriod: surgePeriod,
+            availableDoses: doses,
+            unlockTargetedAtStart: targetedUnlocked
+        )
+    }
+
     public init(
         index: Int,
+        worldIndex: Int,
+        levelInWorld: Int,
         name: String,
         blurb: String,
         startingBCells: Int,
@@ -36,6 +142,8 @@ public struct CampaignLevel: Sendable, Equatable, Identifiable {
         unlockTargetedAtStart: Bool
     ) {
         self.index = index
+        self.worldIndex = worldIndex
+        self.levelInWorld = levelInWorld
         self.name = name
         self.blurb = blurb
         self.startingBCells = startingBCells
@@ -50,110 +158,4 @@ public struct CampaignLevel: Sendable, Equatable, Identifiable {
         self.availableDoses = availableDoses
         self.unlockTargetedAtStart = unlockTargetedAtStart
     }
-
-    public static let campaign: [CampaignLevel] = [
-        CampaignLevel(
-            index: 0,
-            name: "Tutorial Clearance",
-            blurb: "Slow TMCC. Hit the green deploy pulses. Standard LNP only.",
-            startingBCells: 40,
-            startingMRNA: 500,
-            maxMRNA: 600,
-            repopMultiplier: 0.35,
-            tmccMultiplier: 0.45,
-            timeLimit: 120,
-            pulsePeriod: 8,
-            pulseDuration: 3.5,
-            surgePeriod: 40,
-            availableDoses: [.standardLNP],
-            unlockTargetedAtStart: false
-        ),
-        CampaignLevel(
-            index: 1,
-            name: "First Pressure",
-            blurb: "Repopulation wakes up. Timed pulses matter more.",
-            startingBCells: 70,
-            startingMRNA: 550,
-            maxMRNA: 650,
-            repopMultiplier: 0.7,
-            tmccMultiplier: 0.7,
-            timeLimit: 110,
-            pulsePeriod: 7,
-            pulseDuration: 2.8,
-            surgePeriod: 28,
-            availableDoses: [.standardLNP],
-            unlockTargetedAtStart: false
-        ),
-        CampaignLevel(
-            index: 2,
-            name: "Targeted Unlock",
-            blurb: "Targeted LNPs unlocked — steer into dense B-cell pockets.",
-            startingBCells: 90,
-            startingMRNA: 600,
-            maxMRNA: 700,
-            repopMultiplier: 0.9,
-            tmccMultiplier: 0.9,
-            timeLimit: 100,
-            pulsePeriod: 6.5,
-            pulseDuration: 2.4,
-            surgePeriod: 22,
-            availableDoses: [.standardLNP, .targetedLNP],
-            unlockTargetedAtStart: true
-        ),
-        CampaignLevel(
-            index: 3,
-            name: "TMCC Wave",
-            blurb: "Clearance spikes in waves. Deploy in the troughs.",
-            startingBCells: 110,
-            startingMRNA: 620,
-            maxMRNA: 700,
-            repopMultiplier: 1.1,
-            tmccMultiplier: 1.2,
-            timeLimit: 95,
-            pulsePeriod: 5.5,
-            pulseDuration: 2.0,
-            surgePeriod: 18,
-            availableDoses: [.standardLNP, .targetedLNP],
-            unlockTargetedAtStart: true
-        ),
-        CampaignLevel(
-            index: 4,
-            name: "Rapid Homeostasis",
-            blurb: "Edges flood fast. Missed pulses punish hard.",
-            startingBCells: 125,
-            startingMRNA: 640,
-            maxMRNA: 700,
-            repopMultiplier: 1.45,
-            tmccMultiplier: 1.35,
-            timeLimit: 90,
-            pulsePeriod: 5,
-            pulseDuration: 1.7,
-            surgePeriod: 14,
-            availableDoses: [.standardLNP, .targetedLNP],
-            unlockTargetedAtStart: true
-        ),
-        CampaignLevel(
-            index: 5,
-            name: "Final Protocol",
-            blurb: "Everything evolves fast. Mix dose types under the clock.",
-            startingBCells: 140,
-            startingMRNA: 700,
-            maxMRNA: 700,
-            repopMultiplier: 1.75,
-            tmccMultiplier: 1.55,
-            timeLimit: 85,
-            pulsePeriod: 4.5,
-            pulseDuration: 1.4,
-            surgePeriod: 11,
-            availableDoses: [.standardLNP, .targetedLNP],
-            unlockTargetedAtStart: true
-        )
-    ]
-
-    public static func level(at index: Int) -> CampaignLevel {
-        let clamped = min(max(0, index), campaign.count - 1)
-        return campaign[clamped]
-    }
-
-    public var isFinal: Bool { index >= CampaignLevel.campaign.count - 1 }
 }

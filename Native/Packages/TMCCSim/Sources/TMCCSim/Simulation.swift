@@ -206,13 +206,18 @@ public final class Simulation: @unchecked Sendable {
             mRNA: level.startingMRNA,
             maxMRNA: level.maxMRNA,
             currentDose: level.index == 0 ? 25 : 40,
-            doseType: level.unlockTargetedAtStart ? .standardLNP : .standardLNP,
+            doseType: .standardLNP,
             levelIndex: level.index,
+            worldIndex: level.worldIndex,
+            levelInWorld: level.levelInWorld,
+            stageLabel: level.stageLabel,
             levelName: level.name,
             levelBlurb: level.blurb,
+            worldName: level.world.name,
             timeLimit: level.timeLimit,
             timeRemaining: level.timeLimit,
             availableDoses: level.availableDoses,
+            isWorldBoss: level.isWorldBoss,
             pulsePeriod: level.pulsePeriod,
             nextPulseAt: 3.5,
             nextSurgeAt: level.surgePeriod * 0.65
@@ -220,7 +225,13 @@ public final class Simulation: @unchecked Sendable {
         conversionQueue.removeAll()
         seedBCells(count: level.startingBCells)
         refreshCounts()
-        state.banner = "Lv \(level.index + 1): \(level.name)"
+        if level.levelInWorld == 0 {
+            state.banner = "\(level.world.name)"
+        } else if level.isWorldBoss {
+            state.banner = "Boss · \(level.stageLabel)"
+        } else {
+            state.banner = level.stageLabel
+        }
         updateTMCC()
     }
 
@@ -578,7 +589,7 @@ public final class Simulation: @unchecked Sendable {
             let b = state.entities.filter { $0.kind == .bCell && $0.isAlive }.count
             if b == 0 {
                 state.phase = .won
-                state.banner = levelConfig.isFinal ? "Campaign cleared!" : "Level cleared — next"
+                state.banner = clearBanner()
             } else {
                 state.phase = .lost
                 state.banner = "Time expired"
@@ -593,8 +604,14 @@ public final class Simulation: @unchecked Sendable {
             state.phase = .won
             let bonus = Int(state.timeRemaining * 10) + state.pulsesHit * 100
             state.score += Double(bonus)
-            state.banner = levelConfig.isFinal ? "Campaign cleared!" : "Level cleared — next"
+            state.banner = clearBanner()
         }
+    }
+
+    private func clearBanner() -> String {
+        if levelConfig.isFinal { return "All 8 worlds cleared!" }
+        if levelConfig.isWorldBoss { return "World \(levelConfig.worldIndex + 1) cleared — next world" }
+        return "\(levelConfig.stageLabel) cleared — next"
     }
 
     private func refreshCounts() {
