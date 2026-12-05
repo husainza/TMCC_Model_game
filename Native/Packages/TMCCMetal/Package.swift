@@ -10,11 +10,14 @@ let package = Package(
     products: [
         .library(name: "TMCCMetal", targets: ["TMCCMetal"])
     ],
+    dependencies: [
+        .package(path: "../TMCCSim")
+    ],
     targets: [
         .target(
             name: "TMCCMetal",
+            dependencies: ["TMCCSim"],
             path: "Sources/TMCCMetal"
-            // Xcode compiles `.metal` files under this target into the module library.
         )
     ]
 )
