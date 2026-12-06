@@ -7,6 +7,8 @@ struct FrameUniforms {
     float tmcc;
     float shake;
     float time;
+    float windowLevel;
+    float crsLevel;
     float pad;
 };
 
@@ -122,8 +124,23 @@ fragment float4 backdrop_fragment(BackdropOut in [[stage_in]],
     wash += (grain - 0.5) * 0.015;
     wash *= vignette;
 
+    // Therapeutic window wash: cool under / clean in / warm over from edges
+    float w = frame.windowLevel;
+    float under = saturate((0.35 - w) / 0.35);
+    float over = saturate((w - 0.72) / 0.28);
+    float edge = smoothstep(0.35, 1.05, length(uv - 0.5));
+    wash = mix(wash, wash * float3(0.72, 0.82, 1.05) + float3(0.02, 0.04, 0.08), under * 0.55);
+    wash = mix(wash, wash * float3(1.25, 0.55, 0.55) + float3(0.10, 0.01, 0.02) * edge, over * 0.7);
+
+    // CRS rose storm (separate from TMCC)
+    float crs = saturate(frame.crsLevel / 100.0);
+    float crsWarm = saturate((crs - 0.30) / 0.30);
+    float crsHot = saturate((crs - 0.60) / 0.40);
+    wash = mix(wash, wash + float3(0.12, 0.02, 0.04) * edge, crsWarm * 0.45);
+    wash = mix(wash, wash * float3(1.4, 0.4, 0.45) + float3(0.14, 0, 0.02), crsHot * 0.65);
+
     float danger = saturate((frame.tmcc - 0.65) / 0.5);
-    wash = mix(wash, wash * float3(1.35, 0.45, 0.4) + float3(0.08, 0, 0), danger * 0.55);
+    wash = mix(wash, wash * float3(1.2, 0.55, 0.45) + float3(0.06, 0, 0), danger * 0.35);
 
     return float4(wash, 1.0);
 }

@@ -12,6 +12,8 @@ struct ContentView: View {
     private let greenOrb = Color(red: 0.2, green: 0.95, blue: 0.55)
     private let orangeOrb = Color(red: 1.0, green: 0.65, blue: 0.15)
     private let cyanOrb = Color(red: 0.3, green: 0.85, blue: 1.0)
+    private let peachOrb = Color(red: 1.0, green: 0.78, blue: 0.62)
+    private let roseCRS = Color(red: 0.95, green: 0.35, blue: 0.45)
 
     var body: some View {
         GeometryReader { geo in
@@ -31,7 +33,7 @@ struct ContentView: View {
                             guard !session.showBoarding || session.boardingBeat.requiresDeploy
                                     || session.boardingBeat == .hunt
                                     || session.boardingBeat == .winDemo else { return }
-                            guard !session.showSettings, !session.showCampaignMap else { return }
+                            guard !session.showSettings, !session.showCampaignMap, !session.showLoadout else { return }
                             session.deploy()
                         }
                     if let juice = session.juiceFlash {
@@ -45,6 +47,13 @@ struct ContentView: View {
                             .padding(.bottom, 8)
                             .allowsHitTesting(false)
                     }
+                    if let power = session.state.activePowerUp, session.state.powerUpTimeRemaining > 0.2 {
+                        Text(power.title)
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(peachOrb)
+                            .padding(.bottom, 4)
+                            .allowsHitTesting(false)
+                    }
                     compactControls
                 }
                 .padding(.horizontal, 14)
@@ -54,14 +63,18 @@ struct ContentView: View {
                 if session.showBoarding { boardingOverlay }
                 if session.showSettings { settingsOverlay }
                 if session.showCampaignMap { campaignMapOverlay }
+                if session.showLoadout { loadoutOverlay }
                 if session.showTargetedUnlock { targetedUnlockOverlay }
-                if session.state.phase == .won || session.state.phase == .lost, !session.showBoarding {
+                if session.showExVivoUnlock { exVivoUnlockOverlay }
+                if session.showTierBUnlock { tierBUnlockOverlay }
+                if session.state.phase == .won || session.state.phase == .lost, !session.showBoarding, !session.showLoadout {
                     endOverlay
                 }
                 if session.state.isPaused,
                    !session.showBoarding,
                    !session.showSettings,
                    !session.showCampaignMap,
+                   !session.showLoadout,
                    session.state.phase != .won,
                    session.state.phase != .lost {
                     pauseOverlay
@@ -90,6 +103,7 @@ struct ContentView: View {
         .animation(.easeOut(duration: 0.2), value: session.boardingBeat)
         .animation(.easeOut(duration: 0.2), value: session.showSettings)
         .animation(.easeOut(duration: 0.2), value: session.showCampaignMap)
+        .animation(.easeOut(duration: 0.2), value: session.showLoadout)
     }
 
     // MARK: - Combat HUD
@@ -118,7 +132,9 @@ struct ContentView: View {
                 .font(.system(size: 15, weight: .bold, design: .rounded).monospacedDigit())
                 .foregroundStyle(session.state.timeRemaining < 20 ? orangeOrb : .white)
 
-            // Pulse ring telegraph
+            windowPip
+
+            // Pulse ring
             ZStack {
                 Circle()
                     .stroke(Color.white.opacity(0.15), lineWidth: 3)
@@ -132,10 +148,6 @@ struct ContentView: View {
                         .shadow(color: .green.opacity(0.7), radius: 4)
                 }
             }
-
-            ProgressView(value: min(1, session.state.mRNA / max(1, session.state.maxMRNA)))
-                .tint(greenOrb)
-                .frame(width: 48)
 
             Button(action: session.togglePause) {
                 Image(systemName: session.state.isPaused ? "play.fill" : "pause.fill")
@@ -158,6 +170,34 @@ struct ContentView: View {
         }
     }
 
+    /// Cool◀︎◆▶︎warm bipolar pip — no “THERAPEUTIC WINDOW” label in combat.
+    private var windowPip: some View {
+        let w = session.state.therapeuticWindow
+        return ZStack {
+            Capsule()
+                .fill(
+                    LinearGradient(
+                        colors: [
+                            Color(red: 0.35, green: 0.55, blue: 0.85),
+                            Color.white.opacity(0.35),
+                            roseCRS
+                        ],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    )
+                )
+                .frame(width: 44, height: 8)
+                .opacity(0.55)
+            Circle()
+                .fill(Color.white)
+                .frame(width: 9, height: 9)
+                .shadow(color: .white.opacity(0.6), radius: 3)
+                .offset(x: CGFloat((w - 0.5) * 34))
+        }
+        .frame(width: 48, height: 16)
+        .accessibilityLabel("Window")
+    }
+
     private var objectiveChip: some View {
         HStack(spacing: 8) {
             Circle().fill(redOrb).frame(width: 8, height: 8)
@@ -167,11 +207,9 @@ struct ContentView: View {
             Text("\(session.state.bCellCount)")
                 .font(.caption.monospacedDigit().weight(.heavy))
                 .foregroundStyle(redOrb)
-            if session.state.tmccLevel > 0.55 {
-                Text("TMCC")
-                    .font(.caption2.weight(.black))
-                    .foregroundStyle(orangeOrb)
-            }
+
+            // Dual strip TMCC | CRS in one footprint
+            dualStrip
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
@@ -179,64 +217,129 @@ struct ContentView: View {
         .opacity(session.showBoarding && session.boardingBeat == .brand ? 0 : 1)
     }
 
+    private var dualStrip: some View {
+        ZStack(alignment: .leading) {
+            Capsule().fill(Color.white.opacity(0.12)).frame(width: 56, height: 6)
+            Capsule()
+                .fill(orangeOrb.opacity(0.85))
+                .frame(width: 56 * min(1, session.state.tmccLevel / 1.2), height: 6)
+            Capsule()
+                .fill(roseCRS.opacity(0.9))
+                .frame(width: 56 * min(1, session.state.crsLevel / 100), height: 3)
+                .offset(y: 4)
+        }
+        .frame(width: 56, height: 10)
+        .accessibilityLabel("TMCC and CRS")
+    }
+
     private var compactControls: some View {
-        HStack(spacing: 12) {
-            HStack(spacing: 8) {
-                ForEach(session.state.availableDoses, id: \.self) { type in
-                    Button { session.setDoseType(type) } label: {
-                        Circle()
-                            .fill(doseOrbColor(type))
-                            .frame(width: session.state.doseType == type ? 28 : 22,
-                                   height: session.state.doseType == type ? 28 : 22)
-                            .shadow(color: doseOrbColor(type).opacity(session.state.doseType == type ? 0.7 : 0.25),
-                                    radius: session.state.doseType == type ? 8 : 3)
-                            .overlay {
-                                if session.state.doseType == type {
-                                    Circle().stroke(Color.white.opacity(0.85), lineWidth: 2)
-                                }
-                            }
+        VStack(spacing: 6) {
+            if session.state.midRunSwapAvailable, !session.state.midRunSwapUsed, session.state.worldIndex >= 3 {
+                HStack(spacing: 10) {
+                    if session.state.loadout.path == .inVivo {
+                        Button("Chassis", action: session.midRunSwapChassis)
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(.white.opacity(0.7))
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(type.title)
+                    Button("Cargo", action: session.midRunSwapCargo)
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(.white.opacity(0.7))
                 }
             }
 
-            Slider(
-                value: Binding(
-                    get: { session.state.currentDose },
-                    set: { session.setDose($0) }
-                ),
-                in: 10...min(700, max(10, session.state.maxMRNA))
-            )
-            .tint(session.state.doseType == .targetedLNP ? orangeOrb : greenOrb)
-            .frame(maxWidth: 110)
+            HStack(spacing: 12) {
+                if session.state.loadout.path == .inVivo {
+                    HStack(spacing: 8) {
+                        ForEach(session.state.availableDoses, id: \.self) { type in
+                            Button { session.setDoseType(type) } label: {
+                                Circle()
+                                    .fill(doseOrbColor(type))
+                                    .frame(width: session.state.doseType == type ? 26 : 20,
+                                           height: session.state.doseType == type ? 26 : 20)
+                                    .overlay {
+                                        if session.state.doseType == type {
+                                            Circle().stroke(Color.white.opacity(0.85), lineWidth: 2)
+                                        }
+                                    }
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(type.title)
+                        }
+                    }
+                } else {
+                    // Ex vivo vial pips
+                    HStack(spacing: 3) {
+                        ForEach(0..<min(8, max(1, session.state.vialPips)), id: \.self) { _ in
+                            ZStack {
+                                Circle().fill(cyanOrb).frame(width: 12, height: 12)
+                                Circle().fill(Color.white).frame(width: 4, height: 4)
+                            }
+                        }
+                        Text("vials")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(.white.opacity(0.5))
+                    }
+                }
 
-            Button(action: session.deploy) {
+                // Cap arc + resource
                 ZStack {
                     Circle()
-                        .fill(LinearGradient(colors: deployColors, startPoint: .topLeading, endPoint: .bottomTrailing))
-                        .frame(width: 64, height: 64)
-                        .shadow(color: deployColors[0].opacity(session.canDeploy ? 0.55 : 0.15), radius: 12)
-                    if session.state.pulseActive {
+                        .stroke(Color.white.opacity(0.15), lineWidth: 3)
+                        .frame(width: 28, height: 28)
+                    Circle()
+                        .trim(from: 0, to: CGFloat(session.state.doseCapFractionRemaining))
+                        .stroke(
+                            session.state.doseCapFractionRemaining < 0.2 ? roseCRS : greenOrb,
+                            style: StrokeStyle(lineWidth: 3, lineCap: .round)
+                        )
+                        .rotationEffect(.degrees(-90))
+                        .frame(width: 28, height: 28)
+                    if session.state.loadout.path == .inVivo {
                         Circle()
-                            .stroke(Color.white.opacity(0.9), lineWidth: 3)
-                            .frame(width: 70, height: 70)
+                            .fill(greenOrb.opacity(0.35))
+                            .frame(width: 14, height: 14)
                     }
-                    Image(systemName: session.state.pulseActive ? "bolt.circle.fill" : "bolt.fill")
-                        .font(.system(size: 26, weight: .bold))
-                        .foregroundStyle(.black.opacity(session.canDeploy ? 0.85 : 0.35))
                 }
+                .accessibilityLabel("Dose cap")
+
+                Slider(
+                    value: Binding(
+                        get: { session.state.currentDose },
+                        set: { session.setDose($0) }
+                    ),
+                    in: 10...min(700, max(10, session.state.maxMRNA))
+                )
+                .tint(session.state.loadout.path == .exVivo ? cyanOrb
+                      : (session.state.doseType == .targetedLNP ? orangeOrb : greenOrb))
+                .frame(maxWidth: 100)
+
+                Button(action: session.deploy) {
+                    ZStack {
+                        Circle()
+                            .fill(LinearGradient(colors: deployColors, startPoint: .topLeading, endPoint: .bottomTrailing))
+                            .frame(width: 64, height: 64)
+                            .shadow(color: deployColors[0].opacity(session.canDeploy ? 0.55 : 0.15), radius: 12)
+                        if session.state.pulseActive {
+                            Circle()
+                                .stroke(Color.white.opacity(0.9), lineWidth: 3)
+                                .frame(width: 70, height: 70)
+                        }
+                        Image(systemName: session.state.pulseActive ? "bolt.circle.fill" : "bolt.fill")
+                            .font(.system(size: 26, weight: .bold))
+                            .foregroundStyle(.black.opacity(session.canDeploy ? 0.85 : 0.35))
+                    }
+                }
+                .buttonStyle(.plain)
+                .disabled(!session.canDeploy)
+                .accessibilityLabel(session.state.pulseActive ? "Hit deploy pulse" : "Deploy")
+                .scaleEffect(session.state.pulseActive ? 1.08 : 1.0)
             }
-            .buttonStyle(.plain)
-            .disabled(!session.canDeploy)
-            .accessibilityLabel(session.state.pulseActive ? "Hit deploy pulse" : "Deploy")
-            .scaleEffect(session.state.pulseActive ? 1.08 : 1.0)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
         .background(Color.black.opacity(0.35), in: Capsule())
-        .opacity(session.showSettings || session.showCampaignMap ? 0.3 : 1)
-        .allowsHitTesting(!session.showSettings && !session.showCampaignMap)
+        .opacity(session.showSettings || session.showCampaignMap || session.showLoadout ? 0.3 : 1)
+        .allowsHitTesting(!session.showSettings && !session.showCampaignMap && !session.showLoadout)
     }
 
     private var deployColors: [Color] {
@@ -244,6 +347,7 @@ struct ContentView: View {
             return [Color.gray.opacity(0.45), Color.gray.opacity(0.35)]
         }
         if session.state.pulseActive { return [greenOrb, Color.yellow] }
+        if session.state.loadout.path == .exVivo { return [cyanOrb, Color.white] }
         if session.state.doseType == .targetedLNP { return [orangeOrb, Color.yellow] }
         return [greenOrb, cyanOrb]
     }
@@ -251,7 +355,118 @@ struct ContentView: View {
     private func doseOrbColor(_ type: DoseType) -> Color {
         switch type {
         case .standardLNP: return greenOrb
+        case .efficientLNP: return Color(red: 0.15, green: 0.9, blue: 0.7)
         case .targetedLNP: return orangeOrb
+        case .stealthLNP: return Color(red: 0.4, green: 0.7, blue: 0.55)
+        }
+    }
+
+    // MARK: - Loadout
+
+    private var loadoutOverlay: some View {
+        let level = CampaignLevel.level(at: session.pendingLevelIndex)
+        return ZStack {
+            Color.black.opacity(0.72).ignoresSafeArea()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("Loadout · \(level.stageLabel)")
+                        .font(.title2.weight(.bold))
+                        .foregroundStyle(.white)
+                    Text("Cap \(Int(level.doseCap)) · \(level.blurb)")
+                        .font(.footnote)
+                        .foregroundStyle(.white.opacity(0.65))
+
+                    // Cap preview sparkline
+                    GeometryReader { g in
+                        Capsule()
+                            .fill(Color.white.opacity(0.12))
+                            .frame(height: 8)
+                            .overlay(alignment: .leading) {
+                                Capsule()
+                                    .fill(greenOrb)
+                                    .frame(width: g.size.width * 0.85, height: 8)
+                            }
+                    }
+                    .frame(height: 8)
+
+                    groupLabel("Path")
+                    chipRow(level.availablePaths.map(\.title), selected: session.draftLoadout.path.title) { title in
+                        if let p = TherapyPath.allCases.first(where: { $0.title == title }),
+                           level.forcedPath == nil {
+                            session.draftLoadout.path = p
+                        }
+                    }
+
+                    groupLabel("Tissue")
+                    chipRow(level.availableTissues.map(\.title), selected: session.draftLoadout.tissue.title) { title in
+                        if let t = TissueCompartment.allCases.first(where: { $0.title == title }),
+                           level.forcedTissue == nil {
+                            session.draftLoadout.tissue = t
+                        }
+                    }
+
+                    if session.draftLoadout.path == .inVivo {
+                        groupLabel("Chassis")
+                        chipRow(level.availableDoses.map(\.shortTitle), selected: session.draftLoadout.chassis.shortTitle) { title in
+                            if let d = level.availableDoses.first(where: { $0.shortTitle == title }) {
+                                session.draftLoadout.chassis = d
+                            }
+                        }
+                    }
+
+                    groupLabel("Potency")
+                    chipRow(level.availablePotencies.map(\.title), selected: session.draftLoadout.potency.title) { title in
+                        if let p = level.availablePotencies.first(where: { $0.title == title }) {
+                            session.draftLoadout.potency = p
+                        }
+                    }
+
+                    groupLabel("Cargo")
+                    VStack(alignment: .leading, spacing: 6) {
+                        chipRow(level.availableCargos.map(\.title), selected: session.draftLoadout.cargo.title) { title in
+                            if let c = level.availableCargos.first(where: { $0.title == title }) {
+                                session.draftLoadout.cargo = c
+                            }
+                        }
+                        Text(session.draftLoadout.cargo.oneLiner)
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.55))
+                    }
+
+                    Text(session.draftLoadout.path == .inVivo
+                         ? session.draftLoadout.chassis.hint
+                         : TherapyPath.exVivo.hint)
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.5))
+
+                    Button("Confirm") { session.confirmLoadout() }
+                        .buttonStyle(.borderedProminent)
+                        .tint(Color(red: 0.2, green: 0.85, blue: 0.75))
+                        .frame(maxWidth: .infinity)
+                }
+                .padding(22)
+            }
+            .frame(maxWidth: 440, maxHeight: 580)
+            .background(.black.opacity(0.92), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .padding(20)
+        }
+    }
+
+    private func chipRow(_ titles: [String], selected: String, onPick: @escaping (String) -> Void) -> some View {
+        HStack(spacing: 8) {
+            ForEach(titles, id: \.self) { title in
+                Button {
+                    onPick(title)
+                } label: {
+                    Text(title)
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(title == selected ? .black : .white.opacity(0.8))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .background(title == selected ? cyanOrb : Color.white.opacity(0.12), in: Capsule())
+                }
+                .buttonStyle(.plain)
+            }
         }
     }
 
@@ -301,7 +516,6 @@ struct ContentView: View {
                         .buttonStyle(.borderedProminent)
                         .tint(Color(red: 0.2, green: 0.85, blue: 0.75))
                     } else {
-                        // Escape hatch if pulse teaching stalls
                         Button("I deployed — next") {
                             session.advanceBoarding()
                         }
@@ -320,7 +534,6 @@ struct ContentView: View {
             .padding(.bottom, 100)
         }
         .background(
-            // Dim top only so playfield stays visible for teach-by-doing
             LinearGradient(colors: [Color.black.opacity(0.55), Color.black.opacity(0.15), .clear],
                            startPoint: .bottom, endPoint: .top)
                 .ignoresSafeArea()
@@ -385,9 +598,10 @@ struct ContentView: View {
                     settingsButton("How to win", icon: "flag.checkered") { session.showHowToWin = true }
                     settingsButton("Controls", icon: "gamecontroller") { session.showControlsSheet.toggle() }
                     settingsButton("World map", icon: "map") { session.closeSettings(); session.openMap() }
+                    settingsButton("Reset loadout prefs", icon: "slider.horizontal.3") { session.resetLoadoutPrefs() }
 
                     if session.showHowToWin {
-                        Text("Win by clearing every red B-cell orb before the timer hits zero. Lose if time expires or red orbs rebound past the fail line. Hit green pulses for stronger deploys.")
+                        Text("Win by clearing every red B-cell orb before the timer, rebound, or CRS collapse. Stay in the bright window band. Hit green pulses. Dose cap is hard — Siphon fills mRNA but never raises the cap.")
                             .font(.footnote)
                             .foregroundStyle(.white.opacity(0.75))
                             .padding(10)
@@ -441,19 +655,21 @@ struct ContentView: View {
 
     private var controlsCopy: String {
 #if os(macOS)
-        "Space / click field — Deploy\nT — cycle dose type\nP — pause\nR — restart\nController A — deploy · Menu — pause"
+        "Space / click field — Deploy\nT — cycle chassis\nP — pause\nR — restart\nController A — deploy · Menu — pause"
 #else
-        "Tap field or bolt — Deploy\nGreen/orange orbs — dose type\nSlider — dose size\nGear — settings"
+        "Tap field or bolt — Deploy\nChassis orbs — LNP type\nSlider — dose size\nCap arc — remaining exposure\nGear — settings"
 #endif
     }
 
     // MARK: - Campaign map
 
     private var campaignMapOverlay: some View {
-        ZStack {
+        let worldCount = session.depthHubEnabled || session.maxUnlockedLevel >= CampaignLevel.tierALevels
+            ? CampaignWorld.worlds.count : CampaignWorld.tierACount
+        return ZStack {
             Color.black.opacity(0.7).ignoresSafeArea()
             VStack(spacing: 16) {
-                Text("Campaign")
+                Text(session.depthHubEnabled ? "Campaign · Depth" : "Campaign")
                     .font(.title2.weight(.bold))
                     .foregroundStyle(.white)
                 Text(session.maxUnlockedLevel > 0
@@ -464,7 +680,7 @@ struct ContentView: View {
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
-                        ForEach(0..<8, id: \.self) { world in
+                        ForEach(0..<worldCount, id: \.self) { world in
                             worldRow(world)
                         }
                     }
@@ -492,18 +708,27 @@ struct ContentView: View {
     @ViewBuilder
     private func worldRow(_ world: Int) -> some View {
         let unlocked = session.maxUnlockedLevel
+        let isTierB = world >= CampaignWorld.tierACount
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text(CampaignWorld.worlds[world].name.components(separatedBy: " — ").first ?? "World \(world + 1)")
                     .font(.subheadline.weight(.bold))
                     .foregroundStyle(world * 4 <= unlocked ? .white : .white.opacity(0.35))
                 if world == 2 {
-                    Text("T-LNP")
+                    Text("EX / T-LNP")
                         .font(.caption2.weight(.black))
                         .foregroundStyle(.black)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
                         .background(orangeOrb, in: Capsule())
+                }
+                if isTierB {
+                    Text("DEPTH")
+                        .font(.caption2.weight(.black))
+                        .foregroundStyle(.black)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(peachOrb, in: Capsule())
                 }
             }
             HStack(spacing: 8) {
@@ -516,10 +741,19 @@ struct ContentView: View {
                         if !locked { session.jumpToLevel(idx) }
                     } label: {
                         ZStack {
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(locked ? Color.white.opacity(0.08)
-                                      : (stage == 3 ? orangeOrb.opacity(0.85) : cyanOrb.opacity(cleared ? 0.7 : 0.35)))
-                                .frame(width: 56, height: 36)
+                            Group {
+                                if isTierB {
+                                    Capsule()
+                                        .fill(locked ? Color.white.opacity(0.08)
+                                              : (stage == 3 ? orangeOrb.opacity(0.85) : peachOrb.opacity(cleared ? 0.7 : 0.35)))
+                                        .frame(width: 56, height: 36)
+                                } else {
+                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        .fill(locked ? Color.white.opacity(0.08)
+                                              : (stage == 3 ? orangeOrb.opacity(0.85) : cyanOrb.opacity(cleared ? 0.7 : 0.35)))
+                                        .frame(width: 56, height: 36)
+                                }
+                            }
                             if stage == 3 {
                                 Text("BOSS")
                                     .font(.system(size: 9, weight: .black))
@@ -543,7 +777,7 @@ struct ContentView: View {
         }
     }
 
-    // MARK: - Targeted unlock
+    // MARK: - Unlock overlays
 
     private var targetedUnlockOverlay: some View {
         ZStack {
@@ -554,13 +788,61 @@ struct ContentView: View {
                 Text("Targeted LNP unlocked")
                     .font(.title3.weight(.bold))
                     .foregroundStyle(.white)
-                Text("Orange orbs home toward the densest red swarm. Costs more mRNA — use on tough clusters.")
+                Text("Orange orbs home toward the densest red swarm. Costs more exposure — use on tough clusters.")
                     .font(.callout)
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.white.opacity(0.85))
                 Button("Got it") { session.dismissTargetedUnlock() }
                     .buttonStyle(.borderedProminent)
                     .tint(orangeOrb)
+                    .foregroundStyle(.black)
+            }
+            .padding(28)
+            .background(.black.opacity(0.88), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .padding(28)
+        }
+    }
+
+    private var exVivoUnlockOverlay: some View {
+        ZStack {
+            Color.black.opacity(0.6).ignoresSafeArea()
+            VStack(spacing: 16) {
+                ZStack {
+                    Circle().fill(cyanOrb).frame(width: 36, height: 36)
+                    Circle().fill(Color.white).frame(width: 10, height: 10)
+                }
+                Text("Ex vivo CAR unlocked")
+                    .font(.title3.weight(.bold))
+                    .foregroundStyle(.white)
+                Text("Two ways to field CAR-T. Ex vivo skips the convert — bigger window shove, same stage dose cap.")
+                    .font(.callout)
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(.white.opacity(0.85))
+                Button("Got it") { session.dismissExVivoUnlock() }
+                    .buttonStyle(.borderedProminent)
+                    .tint(cyanOrb)
+                    .foregroundStyle(.black)
+            }
+            .padding(28)
+            .background(.black.opacity(0.88), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .padding(28)
+        }
+    }
+
+    private var tierBUnlockOverlay: some View {
+        ZStack {
+            Color.black.opacity(0.6).ignoresSafeArea()
+            VStack(spacing: 16) {
+                Text("Protocol Depth")
+                    .font(.title3.weight(.bold))
+                    .foregroundStyle(.white)
+                Text("Tier B worlds 9–12 unlock. Narrower windows, storm wards, dual protocols, final exposure.")
+                    .font(.callout)
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(.white.opacity(0.85))
+                Button("Enter Depth") { session.dismissTierBUnlock() }
+                    .buttonStyle(.borderedProminent)
+                    .tint(peachOrb)
                     .foregroundStyle(.black)
             }
             .padding(28)
@@ -582,6 +864,12 @@ struct ContentView: View {
                     .font(.body.weight(.medium))
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.white.opacity(0.9))
+                if session.state.phase == .won {
+                    Text(session.state.debriefLine)
+                        .font(.caption)
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(.white.opacity(0.55))
+                }
                 Text("\(session.state.stageLabel)  ·  \(Int(session.state.score))")
                     .font(.callout.monospacedDigit())
                     .foregroundStyle(.white.opacity(0.55))
@@ -609,9 +897,13 @@ struct ContentView: View {
         }
         switch session.state.loseReason {
         case "rebound":
-            return "B-cell rebound — red orbs flooded back. Clear them all to win."
+            return "B-cell rebound — red orbs flooded back."
         case "time":
             return "Time expired with red orbs still on the field."
+        case "crs":
+            return "CRS collapse — the field ran too hot."
+        case "tmcc":
+            return "TMCC burned out the hunters."
         default:
             return "Red orbs remain. Clear every one to win."
         }
@@ -630,6 +922,16 @@ struct ContentView: View {
                 Image(systemName: "pause.fill")
                     .font(.system(size: 36, weight: .bold))
                     .foregroundStyle(.white)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Window · CRS · Cap")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.white.opacity(0.7))
+                    Text("Bright band = therapeutic window. Rose storm = CRS. Arc = dose cap. Premed cools CRS.")
+                        .font(.caption2)
+                        .foregroundStyle(.white.opacity(0.5))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.horizontal, 8)
                 HStack(spacing: 12) {
                     Button("Settings") { session.openSettings() }
                         .buttonStyle(.bordered)

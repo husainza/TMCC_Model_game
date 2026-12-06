@@ -13,6 +13,8 @@ enum BoardingBeat: Int, CaseIterable {
     case deployPulse
     case convert
     case hunt
+    case windowBeat
+    case capBeat
     case surgeHint
     case winDemo
     case mapIntro
@@ -23,9 +25,11 @@ enum BoardingBeat: Int, CaseIterable {
         case .deployPulse: return "Hit the pulse"
         case .convert: return "LNP → CAR-T"
         case .hunt: return "Clear the red"
+        case .windowBeat: return "Stay in the band"
+        case .capBeat: return "Dose has a cap"
         case .surgeHint: return "Watch the pressure"
         case .winDemo: return "How you win"
-        case .mapIntro: return "8 worlds"
+        case .mapIntro: return "48 stages"
         }
     }
 
@@ -39,19 +43,23 @@ enum BoardingBeat: Int, CaseIterable {
             return "Watch green orbs turn cyan — that’s expression."
         case .hunt:
             return "Cyan hunts red. Drive red orbs to zero to win."
+        case .windowBeat:
+            return "Stay in the bright band. Huge deploys cook the field rose."
+        case .capBeat:
+            return "Each level gives only so much dose — the arc empties."
         case .surgeHint:
-            return "When red floods in, TMCC rises and burns CAR-T faster."
+            return "When red floods in, TMCC rises and burns CAR-T faster. CRS is the rose storm."
         case .winDemo:
-            return "Clear every red orb before time runs out."
+            return "Clear every red orb before time, rebound, or CRS collapse."
         case .mapIntro:
-            return "32 stages · boss every 4th · Targeted LNP at World 3."
+            return "Tier A 8×4 then Tier B depth · bosses every 4th · Ex vivo at World 3."
         }
     }
 
-    var requiresDeploy: Bool { self == .deployPulse }
+    var requiresDeploy: Bool { self == .deployPulse || self == .windowBeat || self == .capBeat }
 }
 
-/// Owns the simulation clock, audio, and input → campaign actions.
+/// Owns the simulation clock, audio, input, loadout, and campaign actions.
 @MainActor
 final class BattleSession: ObservableObject {
     private static let progressKey = "cart.maxUnlockedLevel"
@@ -62,6 +70,10 @@ final class BattleSession: ObservableObject {
     private static let reduceMotionKey = "cart.reduceMotionOverride"
     private static let qualityKey = "cart.qualityTier"
     private static let targetedUnlockKey = "cart.targetedUnlockSeen"
+    private static let exVivoUnlockKey = "cart.exVivoUnlockSeen"
+    private static let tierBUnlockKey = "cart.tierBUnlockSeen"
+    private static let loadoutKey = "cart.loadout.v2"
+    private static let depthHubKey = "cart.depthHubEnabled"
 
     let simulation: Simulation
     let input = InputRouter()
@@ -74,10 +86,16 @@ final class BattleSession: ObservableObject {
     @Published var showSettings = false
     @Published var showCampaignMap = false
     @Published var showTargetedUnlock = false
+    @Published var showExVivoUnlock = false
+    @Published var showTierBUnlock = false
+    @Published var showLoadout = false
     @Published var showHowToWin = false
     @Published var showControlsSheet = false
     @Published var comboFlash: Int = 0
     @Published var juiceFlash: String? = nil
+    @Published var draftLoadout: PlayerLoadout = .starter
+    @Published var pendingLevelIndex: Int = 0
+    @Published var depthHubEnabled = false
 
     @Published var musicMuted = false {
         didSet {
@@ -117,8 +135,10 @@ final class BattleSession: ObservableObject {
     private var lastCombo = 0
     private var lastLNP = 0
     private var lastCART = 0
-    private var boardingConvertArmed = false
+    private var lastCRSBand: CRSBand = .calm
+    private var lastTiming: PulseTiming = .off
     private var juiceClearTask: Task<Void, Never>?
+    private var persistedLoadouts: [String: PlayerLoadout] = [:]
 #if os(iOS)
     private let lightHaptic = UIImpactFeedbackGenerator(style: .light)
     private let mediumHaptic = UIImpactFeedbackGenerator(style: .medium)
@@ -128,7 +148,10 @@ final class BattleSession: ObservableObject {
     init() {
         let unlocked = UserDefaults.standard.integer(forKey: Self.progressKey)
         let start = min(max(0, unlocked), CampaignLevel.totalLevels - 1)
-        simulation = Simulation(levelIndex: start)
+        let store = Self.readPersistedLoadouts()
+        persistedLoadouts = store
+        let saved = Self.loadout(for: CampaignLevel.level(at: start), store: store)
+        simulation = Simulation(levelIndex: start, loadout: saved)
         musicMuted = UserDefaults.standard.bool(forKey: Self.musicKey)
         sfxMuted = UserDefaults.standard.bool(forKey: Self.sfxKey)
         if UserDefaults.standard.object(forKey: Self.hapticsKey) == nil {
@@ -138,9 +161,13 @@ final class BattleSession: ObservableObject {
         }
         reduceMotionOverride = UserDefaults.standard.bool(forKey: Self.reduceMotionKey)
         qualityTier = UserDefaults.standard.object(forKey: Self.qualityKey) as? Int ?? 2
+        depthHubEnabled = UserDefaults.standard.bool(forKey: Self.depthHubKey)
+            || unlocked > CampaignLevel.earlyTierBUnlockAfterIndex
         simulation.setQualityTier(qualityTier)
         showBoarding = !UserDefaults.standard.bool(forKey: Self.boardingKey)
         boardingBeat = .brand
+        draftLoadout = saved
+        pendingLevelIndex = start
         syncAccessibility()
         if showBoarding {
             simulation.beginBoardingSandbox()
@@ -153,23 +180,32 @@ final class BattleSession: ObservableObject {
     }
 
     var canDeploy: Bool {
-        guard !showSettings, !showCampaignMap, !showTargetedUnlock, !showHowToWin, !showControlsSheet else {
+        guard !showSettings, !showCampaignMap, !showTargetedUnlock, !showExVivoUnlock,
+              !showTierBUnlock, !showLoadout, !showHowToWin, !showControlsSheet else {
             return false
         }
         if showBoarding {
-            guard boardingBeat == .deployPulse || boardingBeat == .hunt || boardingBeat == .winDemo else {
+            guard boardingBeat == .deployPulse || boardingBeat == .hunt || boardingBeat == .winDemo
+                    || boardingBeat == .windowBeat || boardingBeat == .capBeat else {
                 return false
             }
         }
         guard !state.isPaused || showBoarding,
               state.phase != .won || showBoarding,
-              state.phase != .lost || showBoarding,
-              state.availableDoses.contains(state.doseType) else { return false }
-        if state.mRNA >= state.effectiveDoseCost { return true }
-        return state.pulseActive && state.mRNA >= 10
+              state.phase != .lost || showBoarding else { return false }
+        if state.deployBlockedByCap { return false }
+        if state.loadout.path == .exVivo {
+            return state.vialPips > 0 || state.doseCapRemaining >= TherapyPath.exVivoExposurePerCAR
+        }
+        if state.availableDoses.contains(state.doseType) {
+            if state.mRNA >= state.effectiveDoseCost { return true }
+            return state.pulseActive && state.mRNA >= 10
+        }
+        return false
     }
 
     var tmccBand: TMCCBand { TMCCBand.band(for: state.tmccLevel) }
+    var currentLevel: CampaignLevel { CampaignLevel.level(at: state.levelIndex) }
 
     var appVersionLabel: String {
         let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
@@ -226,16 +262,28 @@ final class BattleSession: ObservableObject {
         guard canDeploy else { return }
         let targeted = state.doseType == .targetedLNP
         let pulse = state.pulseActive
-        guard simulation.deploy() else { return }
-        flashJuice(pulse ? "PULSE" : "DEPLOY")
-        audio.playDeploy(targeted: targeted)
+        let path = state.loadout.path
+        guard simulation.deploy() else {
+            if state.deployBlockedByCap {
+                flashJuice("CAP")
+                haptic(.heavy)
+            }
+            return
+        }
+        switch state.lastTiming {
+        case .perfect: flashJuice("PERFECT")
+        case .good: flashJuice(pulse ? "PULSE" : "DEPLOY")
+        case .nearMiss: flashJuice("NEAR")
+        case .off: flashJuice(path == .exVivo ? "EX VIVO" : "DEPLOY")
+        }
+        audio.playDeploy(targeted: targeted || path == .exVivo)
         if pulse {
             audio.playPulse()
             haptic(.heavy)
         } else {
             haptic(targeted ? .medium : .light)
         }
-        if showBoarding, boardingBeat == .deployPulse {
+        if showBoarding, boardingBeat.requiresDeploy {
             advanceBoarding()
         }
         publish()
@@ -256,6 +304,28 @@ final class BattleSession: ObservableObject {
         publish()
     }
 
+    func midRunSwapChassis() {
+        let doses = state.availableDoses
+        guard let idx = doses.firstIndex(of: state.doseType) else { return }
+        let next = doses[(idx + 1) % doses.count]
+        if simulation.midRunSwap(chassis: next) {
+            flashJuice("SWAP")
+            persistLoadout(state.loadout)
+            publish()
+        }
+    }
+
+    func midRunSwapCargo() {
+        let cargos = currentLevel.availableCargos
+        guard let idx = cargos.firstIndex(of: state.loadout.cargo) else { return }
+        let next = cargos[(idx + 1) % cargos.count]
+        if simulation.midRunSwap(cargo: next) {
+            flashJuice("CARGO")
+            persistLoadout(state.loadout)
+            publish()
+        }
+    }
+
     func togglePause() {
         guard !showBoarding else { return }
         if showSettings {
@@ -265,6 +335,9 @@ final class BattleSession: ObservableObject {
         if showCampaignMap {
             showCampaignMap = false
             publish()
+            return
+        }
+        if showLoadout {
             return
         }
         simulation.togglePause()
@@ -283,7 +356,7 @@ final class BattleSession: ObservableObject {
         showSettings = false
         showHowToWin = false
         showControlsSheet = false
-        if state.isPaused, !showBoarding, state.phase != .won, state.phase != .lost {
+        if state.isPaused, !showBoarding, state.phase != .won, state.phase != .lost, !showLoadout {
             simulation.togglePause()
         }
         publish()
@@ -292,6 +365,7 @@ final class BattleSession: ObservableObject {
     func openMap() {
         showCampaignMap = true
         showSettings = false
+        showLoadout = false
         if !state.isPaused, state.phase != .won, state.phase != .lost, !showBoarding {
             simulation.togglePause()
         }
@@ -300,7 +374,7 @@ final class BattleSession: ObservableObject {
 
     func closeMap() {
         showCampaignMap = false
-        if state.isPaused, state.phase != .won, state.phase != .lost, !showBoarding {
+        if state.isPaused, state.phase != .won, state.phase != .lost, !showBoarding, !showLoadout {
             simulation.togglePause()
         }
         publish()
@@ -309,12 +383,54 @@ final class BattleSession: ObservableObject {
     func jumpToLevel(_ index: Int) {
         let unlocked = maxUnlockedLevel
         guard index <= unlocked else { return }
+        // Tier B gate
+        if index >= CampaignLevel.tierALevels {
+            let canDepth = depthHubEnabled || unlocked > CampaignLevel.earlyTierBUnlockAfterIndex
+                || unlocked >= CampaignLevel.tierALevels
+            guard canDepth else { return }
+        }
         showCampaignMap = false
         showBoarding = false
-        simulation.endBoardingSandbox(resumeLevel: index)
-        maybeShowTargetedUnlock()
+        pendingLevelIndex = index
+        openLoadout(for: index)
+    }
+
+    func openLoadout(for index: Int) {
+        pendingLevelIndex = index
+        let level = CampaignLevel.level(at: index)
+        draftLoadout = loadout(for: level)
+        // W1-1 auto-starts with starter kit; loadout mandatory from W1-2.
+        if index == 0 {
+            draftLoadout = .starter
+            confirmLoadout()
+            return
+        }
+        showLoadout = true
+        if !state.isPaused {
+            simulation.togglePause()
+        }
+        publish()
+    }
+
+    func confirmLoadout() {
+        let level = CampaignLevel.level(at: pendingLevelIndex)
+        var kit = draftLoadout
+        if let forced = level.forcedPath { kit.path = forced }
+        if let forced = level.forcedTissue { kit.tissue = forced }
+        persistLoadout(kit)
+        showLoadout = false
+        simulation.applyLoadout(kit)
+        simulation.endBoardingSandbox(resumeLevel: pendingLevelIndex)
+        maybeShowUnlocks()
         lastPhase = .loading
         lastKillCount = 0
+        publish()
+    }
+
+    func resetLoadoutPrefs() {
+        persistedLoadouts.removeAll()
+        UserDefaults.standard.removeObject(forKey: Self.loadoutKey)
+        draftLoadout = .starter
         publish()
     }
 
@@ -341,9 +457,10 @@ final class BattleSession: ObservableObject {
         boardingBeat = .brand
         UserDefaults.standard.set(true, forKey: Self.boardingKey)
         let resume = min(maxUnlockedLevel, CampaignLevel.totalLevels - 1)
+        pendingLevelIndex = resume
         simulation.endBoardingSandbox(resumeLevel: resume)
         showCampaignMap = true
-        maybeShowTargetedUnlock()
+        maybeShowUnlocks()
         publish()
     }
 
@@ -351,6 +468,9 @@ final class BattleSession: ObservableObject {
         showSettings = false
         showCampaignMap = false
         showTargetedUnlock = false
+        showExVivoUnlock = false
+        showTierBUnlock = false
+        showLoadout = false
         boardingBeat = .brand
         showBoarding = true
         simulation.beginBoardingSandbox()
@@ -364,10 +484,28 @@ final class BattleSession: ObservableObject {
         publish()
     }
 
+    func dismissExVivoUnlock() {
+        showExVivoUnlock = false
+        UserDefaults.standard.set(true, forKey: Self.exVivoUnlockKey)
+        publish()
+    }
+
+    func dismissTierBUnlock() {
+        showTierBUnlock = false
+        UserDefaults.standard.set(true, forKey: Self.tierBUnlockKey)
+        depthHubEnabled = true
+        UserDefaults.standard.set(true, forKey: Self.depthHubKey)
+        publish()
+    }
+
     func resetProgress() {
         UserDefaults.standard.set(0, forKey: Self.progressKey)
         UserDefaults.standard.set(false, forKey: Self.boardingKey)
         UserDefaults.standard.set(false, forKey: Self.targetedUnlockKey)
+        UserDefaults.standard.set(false, forKey: Self.exVivoUnlockKey)
+        UserDefaults.standard.set(false, forKey: Self.tierBUnlockKey)
+        UserDefaults.standard.set(false, forKey: Self.depthHubKey)
+        depthHubEnabled = false
         showSettings = false
         showCampaignMap = false
         reshowBoarding()
@@ -381,11 +519,16 @@ final class BattleSession: ObservableObject {
     }
 
     func continueCampaign() {
-        simulation.advanceOrRestart()
-        lastPhase = .loading
-        lastKillCount = 0
-        maybeShowTargetedUnlock()
-        publish()
+        let next = min(state.levelIndex + 1, CampaignLevel.totalLevels - 1)
+        if state.phase == .won, state.levelIndex < CampaignLevel.totalLevels - 1 {
+            openLoadout(for: next)
+        } else {
+            simulation.advanceOrRestart()
+            lastPhase = .loading
+            lastKillCount = 0
+            maybeShowUnlocks()
+            publish()
+        }
     }
 
     private func configureBeat(_ beat: BoardingBeat) {
@@ -396,14 +539,22 @@ final class BattleSession: ObservableObject {
             simulation.forcePulseNow(duration: 6)
             stateEnsureMRNA()
         case .convert:
-            boardingConvertArmed = true
+            break
         case .hunt:
             stateEnsureMRNA()
+        case .windowBeat:
+            simulation.setDose(120)
+            simulation.forcePulseNow(duration: 5)
+            stateEnsureMRNA()
+            flashJuice("WINDOW")
+        case .capBeat:
+            simulation.setDose(80)
+            simulation.forcePulseNow(duration: 5)
+            stateEnsureMRNA()
+            flashJuice("CAP")
         case .surgeHint:
-            // Visual-only teaching; keep surges off in sandbox
-            flashJuice("TMCC")
+            flashJuice("CRS")
         case .winDemo:
-            // Soft-clear remaining B so player sees win condition
             break
         case .mapIntro:
             break
@@ -411,18 +562,31 @@ final class BattleSession: ObservableObject {
     }
 
     private func stateEnsureMRNA() {
-        // Access via deploy affordance — top up through reset soft sandbox
         if state.mRNA < 80 {
             simulation.beginBoardingSandbox()
             simulation.forcePulseNow(duration: 6)
         }
     }
 
-    private func maybeShowTargetedUnlock() {
-        guard state.worldIndex >= 2 else { return }
-        guard !UserDefaults.standard.bool(forKey: Self.targetedUnlockKey) else { return }
-        guard state.availableDoses.contains(.targetedLNP) else { return }
-        showTargetedUnlock = true
+    private func maybeShowUnlocks() {
+        if state.worldIndex >= 2,
+           !UserDefaults.standard.bool(forKey: Self.targetedUnlockKey),
+           state.availableDoses.contains(.targetedLNP) {
+            showTargetedUnlock = true
+        }
+        if state.worldIndex >= 2,
+           !UserDefaults.standard.bool(forKey: Self.exVivoUnlockKey),
+           currentLevel.availablePaths.contains(.exVivo) {
+            showExVivoUnlock = true
+        }
+        if (state.worldIndex >= 7 && state.levelInWorld >= 3)
+            || maxUnlockedLevel > CampaignLevel.earlyTierBUnlockAfterIndex {
+            if !UserDefaults.standard.bool(forKey: Self.tierBUnlockKey) {
+                showTierBUnlock = true
+                depthHubEnabled = true
+                UserDefaults.standard.set(true, forKey: Self.depthHubKey)
+            }
+        }
     }
 
     private func flashJuice(_ text: String) {
@@ -438,28 +602,25 @@ final class BattleSession: ObservableObject {
         let dt = date.timeIntervalSince(lastDate)
         lastDate = date
 
-        if showSettings || showCampaignMap || showTargetedUnlock || showHowToWin || showControlsSheet {
+        if showSettings || showCampaignMap || showTargetedUnlock || showExVivoUnlock
+            || showTierBUnlock || showLoadout || showHowToWin || showControlsSheet {
             publish()
             return
         }
 
-        // Boarding: brand / mapIntro are paused overlays; combat beats run sim
         let boardingFrozen: Set<BoardingBeat> = [.brand, .surgeHint, .mapIntro]
         if showBoarding, boardingFrozen.contains(boardingBeat) {
-            if boardingBeat == .deployPulse {
-                // keep pulse alive
-            }
             publish()
             return
         }
 
-        if showBoarding, boardingBeat == .deployPulse, !state.pulseActive {
+        if showBoarding, boardingBeat == .deployPulse || boardingBeat == .windowBeat || boardingBeat == .capBeat,
+           !state.pulseActive {
             simulation.forcePulseNow(duration: 5)
         }
 
         simulation.step(dt: dt)
 
-        // Boarding progression watches
         if showBoarding {
             updateBoardingProgress()
         }
@@ -480,29 +641,40 @@ final class BattleSession: ObservableObject {
             comboFlash = state.combo
             flashJuice("×\(state.combo)")
         }
-        // Convert juice
         if state.carTCount > lastCART, state.lnpCount < lastLNP {
             flashJuice("CAR-T")
             haptic(.light)
         }
+        if state.crsBand != lastCRSBand {
+            if state.crsBand == .hot { flashJuice("CRS") }
+            if state.crsBand == .collapse { flashJuice("CRS") }
+            lastCRSBand = state.crsBand
+        }
+        if state.lastTiming == .perfect, lastTiming != .perfect {
+            haptic(.heavy)
+        }
+        lastTiming = state.lastTiming
 
         if !showBoarding {
             if state.phase == .won, lastPhase != .won {
                 audio.playWin()
                 haptic(.medium)
                 persistProgressOnWin()
+                maybeShowUnlocks()
             }
             if state.phase == .lost, lastPhase != .lost {
                 audio.playLose()
                 haptic(.heavy)
             }
         } else if state.phase == .won, boardingBeat == .winDemo || boardingBeat == .hunt {
-            // Teach win without leaving boarding
             advanceBoarding()
             simulation.beginBoardingSandbox()
         }
 
-        audio.setIntensity(0.3 + state.tmccLevel * 0.35 + (state.surgeActive ? 0.25 : 0) + (state.pulseActive ? 0.2 : 0))
+        audio.setIntensity(
+            0.3 + state.tmccLevel * 0.25 + state.crsLevel / 200
+                + (state.surgeActive ? 0.2 : 0) + (state.pulseActive ? 0.15 : 0)
+        )
 
         lastPulseActive = state.pulseActive
         lastSurgeActive = state.surgeActive
@@ -533,6 +705,14 @@ final class BattleSession: ObservableObject {
         if next > current {
             UserDefaults.standard.set(next, forKey: Self.progressKey)
         }
+        if state.levelIndex >= CampaignLevel.earlyTierBUnlockAfterIndex {
+            depthHubEnabled = true
+            UserDefaults.standard.set(true, forKey: Self.depthHubKey)
+        }
+        if state.levelIndex >= CampaignLevel.tierALevels - 1 {
+            depthHubEnabled = true
+            UserDefaults.standard.set(true, forKey: Self.depthHubKey)
+        }
     }
 
     private func publish() {
@@ -553,6 +733,59 @@ final class BattleSession: ObservableObject {
         }
     }
 
+    // MARK: - Loadout persistence
+
+    private func loadoutKey(path: TherapyPath, tissue: TissueCompartment) -> String {
+        "\(path.rawValue)|\(tissue.rawValue)"
+    }
+
+    private func loadout(for level: CampaignLevel) -> PlayerLoadout {
+        Self.loadout(for: level, store: persistedLoadouts)
+    }
+
+    private static func loadout(for level: CampaignLevel, store: [String: PlayerLoadout]) -> PlayerLoadout {
+        var kit = store["\(TherapyPath.inVivo.rawValue)|\(TissueCompartment.blood.rawValue)"] ?? .starter
+        if let forced = level.forcedPath { kit.path = forced }
+        else if let p = level.availablePaths.first { kit.path = store["\(p.rawValue)|\(kit.tissue.rawValue)"]?.path ?? p }
+        if let forced = level.forcedTissue { kit.tissue = forced }
+        let key = "\(kit.path.rawValue)|\(kit.tissue.rawValue)"
+        if let saved = store[key] { kit = saved }
+        if let forced = level.forcedPath { kit.path = forced }
+        if let forced = level.forcedTissue { kit.tissue = forced }
+        if !level.availableDoses.contains(kit.chassis) {
+            kit.chassis = level.availableDoses.first ?? .standardLNP
+        }
+        if !level.availablePotencies.contains(kit.potency) {
+            kit.potency = level.availablePotencies.first ?? .steady
+        }
+        if !level.availableCargos.contains(kit.cargo) {
+            kit.cargo = level.availableCargos.first ?? .linear
+        }
+        if !level.availablePaths.contains(kit.path) {
+            kit.path = level.availablePaths.first ?? .inVivo
+        }
+        if !level.availableTissues.contains(kit.tissue) {
+            kit.tissue = level.availableTissues.first ?? .blood
+        }
+        return kit
+    }
+
+    private func persistLoadout(_ kit: PlayerLoadout) {
+        let key = loadoutKey(path: kit.path, tissue: kit.tissue)
+        persistedLoadouts[key] = kit
+        if let data = try? JSONEncoder().encode(persistedLoadouts.mapValues { CodableLoadout($0) }) {
+            UserDefaults.standard.set(data, forKey: Self.loadoutKey)
+        }
+    }
+
+    private static func readPersistedLoadouts() -> [String: PlayerLoadout] {
+        guard let data = UserDefaults.standard.data(forKey: loadoutKey),
+              let decoded = try? JSONDecoder().decode([String: CodableLoadout].self, from: data) else {
+            return [:]
+        }
+        return decoded.mapValues { $0.asLoadout() }
+    }
+
     private enum HapticKind { case light, medium, heavy }
 
     private func haptic(_ kind: HapticKind) {
@@ -565,5 +798,31 @@ final class BattleSession: ObservableObject {
         case .heavy: heavyHaptic.impactOccurred(intensity: 1.0)
         }
 #endif
+    }
+}
+
+private struct CodableLoadout: Codable {
+    var path: String
+    var tissue: String
+    var chassis: String
+    var potency: String
+    var cargo: String
+
+    init(_ l: PlayerLoadout) {
+        path = l.path.rawValue
+        tissue = l.tissue.rawValue
+        chassis = l.chassis.rawValue
+        potency = l.potency.rawValue
+        cargo = l.cargo.rawValue
+    }
+
+    func asLoadout() -> PlayerLoadout {
+        PlayerLoadout(
+            path: TherapyPath(rawValue: path) ?? .inVivo,
+            tissue: TissueCompartment(rawValue: tissue) ?? .blood,
+            chassis: DoseType(rawValue: chassis) ?? .standardLNP,
+            potency: CARPotency(rawValue: potency) ?? .steady,
+            cargo: mRNACargo(rawValue: cargo) ?? .linear
+        )
     }
 }
