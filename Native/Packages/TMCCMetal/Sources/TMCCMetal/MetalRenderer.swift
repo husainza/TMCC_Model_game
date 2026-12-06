@@ -139,7 +139,7 @@ public final class MetalRenderer: NSObject, MTKViewDelegate {
                     kind: $0.kind,
                     color: $0.color,
                     energy: $0.energy,
-                    pad0: 0, pad1: 0, pad2: 0
+                    pad0: $0.motif, pad1: 0, pad2: 0
                 )
             }
             let byteCount = MemoryLayout<SpriteInstanceGPU>.stride * gpu.count

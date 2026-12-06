@@ -136,13 +136,16 @@ final class BattleSession: ObservableObject {
     private var lastLNP = 0
     private var lastCART = 0
     private var lastCRSBand: CRSBand = .calm
+    private var lastCRSTier: Int = 0
     private var lastTiming: PulseTiming = .off
+    private var lastCRSHapticAt: Double = 0
     private var juiceClearTask: Task<Void, Never>?
     private var persistedLoadouts: [String: PlayerLoadout] = [:]
 #if os(iOS)
     private let lightHaptic = UIImpactFeedbackGenerator(style: .light)
     private let mediumHaptic = UIImpactFeedbackGenerator(style: .medium)
     private let heavyHaptic = UIImpactFeedbackGenerator(style: .heavy)
+    private let softHaptic = UIImpactFeedbackGenerator(style: .soft)
 #endif
 
     init() {
@@ -225,6 +228,7 @@ final class BattleSession: ObservableObject {
         lightHaptic.prepare()
         mediumHaptic.prepare()
         heavyHaptic.prepare()
+        softHaptic.prepare()
 #endif
         displayLink = Timer.publish(every: 1.0 / 60.0, on: .main, in: .common)
             .autoconnect()
@@ -646,10 +650,12 @@ final class BattleSession: ObservableObject {
             haptic(.light)
         }
         if state.crsBand != lastCRSBand {
-            if state.crsBand == .hot { flashJuice("CRS") }
+            if state.crsBand == .warm { flashJuice("CRS↑") }
+            if state.crsBand == .hot { flashJuice("CRS!") }
             if state.crsBand == .collapse { flashJuice("CRS") }
             lastCRSBand = state.crsBand
         }
+        updateCRSHaptics()
         if state.lastTiming == .perfect, lastTiming != .perfect {
             haptic(.heavy)
         }
@@ -786,13 +792,47 @@ final class BattleSession: ObservableObject {
         return decoded.mapValues { $0.asLoadout() }
     }
 
-    private enum HapticKind { case light, medium, heavy }
+    private enum HapticKind { case soft, light, medium, heavy }
+
+    /// Progressive CRS telegraph: elevated ticks → warning pulses → critical heartbeat.
+    private func updateCRSHaptics() {
+        let crs = state.crsLevel
+        let tier: Int
+        if crs >= 86 { tier = 3 }
+        else if crs >= 61 { tier = 2 }
+        else if crs >= 31 { tier = 1 }
+        else { tier = 0 }
+
+        if tier > lastCRSTier {
+            switch tier {
+            case 1: haptic(.soft); flashJuice("CRS")
+            case 2: haptic(.medium); flashJuice("CRS!")
+            case 3: haptic(.heavy); flashJuice("CRS!!")
+            default: break
+            }
+        }
+        lastCRSTier = tier
+
+        // Heartbeat cadence while Hot/Critical so the fill can be felt in time to react.
+        let interval: Double
+        switch tier {
+        case 1: interval = 1.4
+        case 2: interval = 0.85
+        case 3: interval = 0.45
+        default: return
+        }
+        if state.elapsedSeconds - lastCRSHapticAt >= interval {
+            lastCRSHapticAt = state.elapsedSeconds
+            haptic(tier >= 3 ? .heavy : (tier == 2 ? .medium : .soft))
+        }
+    }
 
     private func haptic(_ kind: HapticKind) {
 #if os(iOS)
         guard hapticsEnabled else { return }
         guard !UIAccessibility.isReduceMotionEnabled, !reduceMotionOverride else { return }
         switch kind {
+        case .soft: softHaptic.impactOccurred(intensity: 0.55)
         case .light: lightHaptic.impactOccurred(intensity: 0.7)
         case .medium: mediumHaptic.impactOccurred(intensity: 0.9)
         case .heavy: heavyHaptic.impactOccurred(intensity: 1.0)

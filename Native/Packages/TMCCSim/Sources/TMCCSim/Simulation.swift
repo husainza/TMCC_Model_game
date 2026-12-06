@@ -5,7 +5,7 @@ import simd
 public final class Simulation: @unchecked Sendable {
     public private(set) var state: SimState
     private var conversionQueue: [(dueAt: Double, ids: [UInt32], chassis: DoseType)] = []
-    private var rng = SystemRandomNumberGenerator()
+    private var rng: SeededGenerator
     private var levelConfig = CampaignLevel.level(at: 0)
     private var cachedDenseCluster: SIMD2<Float>?
     private var claimedTargets: Set<UInt32> = []
@@ -60,15 +60,17 @@ public final class Simulation: @unchecked Sendable {
         state.banner = nil
     }
 
-    public init(levelIndex: Int = 0, loadout: PlayerLoadout = .starter) {
+    public init(levelIndex: Int = 0, loadout: PlayerLoadout = .starter, seed: UInt64 = 0xC4A1_7E57) {
         self.state = SimState()
         self.pendingLoadout = loadout
+        self.rng = SeededGenerator(seed: seed &+ UInt64(levelIndex) &* 0x9E37)
         loadLevel(CampaignLevel.level(at: levelIndex), loadout: loadout)
     }
 
-    public init(state: SimState) {
+    public init(state: SimState, seed: UInt64 = 0xC4A1_7E57) {
         self.state = state
         self.pendingLoadout = state.loadout
+        self.rng = SeededGenerator(seed: seed)
         self.levelConfig = CampaignLevel.level(at: state.levelIndex)
         if self.state.entities.isEmpty {
             seedBCells(count: levelConfig.startingBCells)
@@ -231,18 +233,19 @@ public final class Simulation: @unchecked Sendable {
                     radius: entity.radius * (entity.kind == .spark ? (0.4 + entity.alpha) : 1),
                     color: SIMD4(tint.x, tint.y, tint.z, entity.alpha),
                     kind: Float(entity.kind.rawValue),
-                    energy: energy
+                    energy: energy,
+                    motif: motif(for: entity)
                 )
             )
-            // Ex vivo white inner pip
             if entity.kind == .carT, entity.isExVivo {
                 sprites.append(
                     RenderSprite(
                         position: entity.position,
-                        radius: entity.radius * 0.35,
-                        color: SIMD4(1, 1, 1, 0.9 * entity.alpha),
+                        radius: entity.radius * 0.32,
+                        color: SIMD4(1, 1, 1, 0.92 * entity.alpha),
                         kind: Float(EntityKind.spark.rawValue),
-                        energy: 1
+                        energy: 1,
+                        motif: 0
                     )
                 )
             }
@@ -256,15 +259,16 @@ public final class Simulation: @unchecked Sendable {
                 let steps = max(2, min(7, Int(dist / 36)))
                 for s in 1..<steps {
                     let t = Float(s) / Float(steps)
-                    sprites.append(
-                        RenderSprite(
-                            position: link.from + delta * t,
-                            radius: 2.4,
-                            color: SIMD4(0.35, 0.95, 1.0, 0.28 * entity.alpha),
-                            kind: Float(EntityKind.spark.rawValue),
-                            energy: 0.9
-                        )
-                    )
+                                    sprites.append(
+                                        RenderSprite(
+                                            position: link.from + delta * t,
+                                            radius: 2.4,
+                                            color: SIMD4(0.35, 0.95, 1.0, 0.28 * entity.alpha),
+                                            kind: Float(EntityKind.spark.rawValue),
+                                            energy: 0.9,
+                                            motif: 0
+                                        )
+                                    )
                 }
             }
         }
@@ -413,15 +417,21 @@ public final class Simulation: @unchecked Sendable {
         if timing == .off { shove *= 1.25 } // wastes into Over
         state.therapeuticWindow = min(1.0, state.therapeuticWindow + shove)
 
-        // CRS
-        var crsGain = 4 + shove * 55 * state.loadout.potency.crsGainMult
+        // CRS — queue into pending so the meter fills progressively (not an instant spike).
+        var crsGain = 1.6 + shove * 26 * state.loadout.potency.crsGainMult
         crsGain *= timing.crsMult
         crsGain *= state.crsGainMult
-        if mega || megaAlt { crsGain *= 1.35 * state.loadout.cargo.crsSpikeOnMega }
-        if state.surgeActive, doseUsed >= state.currentDose * 0.5 { crsGain *= 1.2 }
-        if state.windowBand == .over { crsGain *= 1.45 }
-        if state.crsBand == .warm || state.crsBand == .hot { crsGain *= 1.15 }
-        state.crsLevel = min(100, state.crsLevel + crsGain)
+        if mega || megaAlt { crsGain *= 1.45 * state.loadout.cargo.crsSpikeOnMega }
+        if state.surgeActive, doseUsed >= state.currentDose * 0.5 { crsGain *= 1.15 }
+        if state.windowBand == .over { crsGain *= 1.35 }
+        if state.crsBand == .warm || state.crsBand == .hot { crsGain *= 1.12 }
+        // Off-pulse megas punish harder than Perfect microdoses
+        if timing == .off, mega || megaAlt { crsGain *= 1.35 }
+        // Early worlds forgive careful play — teach before punish
+        if levelConfig.worldIndex == 0, timing == .perfect || timing == .good { crsGain *= 0.4 }
+        else if levelConfig.worldIndex == 0 { crsGain *= 0.75 }
+        else if levelConfig.worldIndex == 1, timing != .off { crsGain *= 0.7 }
+        state.crsPending = min(120, state.crsPending + crsGain)
 
         if timing == .nearMiss, state.nearMissRefundsLeft > 0, path == .inVivo {
             state.mRNA = min(state.maxMRNA, state.mRNA + 8)
@@ -545,24 +555,36 @@ public final class Simulation: @unchecked Sendable {
     private func updateWindowAndCRS(dt: Double) {
         let halfLife = state.loadout.tissue.windowHalfLife
         let decay = pow(0.5, dt / max(0.1, halfLife))
-        // Circular linger resists decay while Over
         var effectiveDecay = decay
         if state.windowBand == .over {
             effectiveDecay = pow(0.5, dt / max(0.1, halfLife * (1 + state.loadout.cargo.overLinger * 3)))
         }
         state.therapeuticWindow *= effectiveDecay
 
-        // CRS regen when calm dosing
-        if state.windowBand != .over {
-            state.crsLevel = max(0, state.crsLevel - 4 * dt)
+        // Drain pending CRS into the visible meter (~8–14 units/sec depending on heat).
+        if state.crsPending > 0 {
+            let drainRate = 8.0 + state.crsLevel * 0.06
+            let drain = min(state.crsPending, drainRate * dt)
+            state.crsPending -= drain
+            state.crsLevel = min(100, state.crsLevel + drain)
         }
-        state.crsLevel = min(100, state.crsLevel + levelConfig.crsAmbient * dt)
-        state.crsLevel = min(100, state.crsLevel + state.loadout.tissue.crsAmbientBleed * dt * 0.15)
 
-        // Circular slow-bleed while plateauing if Warm
+        // Natural CRS cool-down when not Over-window and not flooding pending
+        let coolRate: Double
+        switch state.windowBand {
+        case .under: coolRate = 5.5
+        case .inWindow: coolRate = 4.2
+        case .over: coolRate = 0.6
+        }
+        if state.crsPending < 0.5 {
+            state.crsLevel = max(0, state.crsLevel - coolRate * dt)
+        }
+        state.crsLevel = min(100, state.crsLevel + levelConfig.crsAmbient * dt * 0.55)
+        state.crsLevel = min(100, state.crsLevel + state.loadout.tissue.crsAmbientBleed * dt * 0.08)
+
         if state.loadout.cargo == .circular, state.crsBand == .warm || state.crsBand == .hot,
            state.therapeuticWindow > 0.4 {
-            state.crsLevel = min(100, state.crsLevel + 1.2 * dt)
+            state.crsPending = min(80, state.crsPending + 0.55 * dt)
         }
 
         state.timeTracked += dt
@@ -571,7 +593,6 @@ public final class Simulation: @unchecked Sendable {
             state.underTelegraphSeconds = 0
         } else if state.windowBand == .under {
             if state.bCellCount > 0 {
-                // rising board soft telegraph
                 let rising = state.bCellCount > levelConfig.startingBCells / 3
                 if rising { state.underTelegraphSeconds += dt }
             }
@@ -702,6 +723,7 @@ public final class Simulation: @unchecked Sendable {
             state.powerUpTimeRemaining = 4
         case .steroidPremed:
             state.crsLevel = max(0, state.crsLevel - 35)
+            state.crsPending = max(0, state.crsPending * 0.25)
             state.crsGainMult = 0.4
             state.powerUpTimeRemaining = 4
             state.steroidSpawned = true
@@ -709,7 +731,7 @@ public final class Simulation: @unchecked Sendable {
             state.shake = min(1.2, state.shake + 0.2)
         case .ivFluids:
             state.crsLevel = max(0, state.crsLevel - 15)
-            // Drift window toward center
+            state.crsPending = max(0, state.crsPending * 0.5)
             let target = 0.5
             state.therapeuticWindow += (target - state.therapeuticWindow) * 0.45
             state.powerUpTimeRemaining = 1.5
@@ -1040,9 +1062,9 @@ public final class Simulation: @unchecked Sendable {
                 state.pressureMeter = max(0, state.pressureMeter - 0.045)
                 state.shake = min(1.8, state.shake + 0.2)
 
-                // LN multi-kill CRS tick while Hot combo
+                // LN multi-kill CRS tick while Hot combo — progressive, not instant
                 if state.loadout.tissue == .lymphNodes, state.combo >= 3, state.crsBand == .hot || state.comboHeat > 1.5 {
-                    state.crsLevel = min(100, state.crsLevel + 0.8)
+                    state.crsPending = min(80, state.crsPending + 0.35)
                 }
 
                 if hunter.killCount >= hunter.maxKills {
@@ -1105,12 +1127,13 @@ public final class Simulation: @unchecked Sendable {
         guard living < cap else { return }
 
         let pressure = 1 - Double(living) / Double(max(40, levelConfig.startingBCells))
-        var rate = (0.04 + pressure * 0.10) * 60 * levelConfig.repopMultiplier
-        rate *= 1 + state.pressureMeter * 0.55
-        if state.surgeActive { rate *= 1.9 }
-        // Under window: clears slow / repop wins
-        if state.windowBand == .under { rate *= 1.25 }
-        if state.windowBand == .inWindow { rate *= 0.92 }
+        // Softer base spawn so early clears are reachable; tissue/world multipliers still bite later.
+        var rate = (0.018 + pressure * 0.055) * 60 * levelConfig.repopMultiplier
+        rate *= 1 + state.pressureMeter * 0.35
+        if state.surgeActive { rate *= 1.55 }
+        if state.windowBand == .under { rate *= 1.18 }
+        if state.windowBand == .inWindow { rate *= 0.85 }
+        if state.carTCount >= 6 { rate *= 0.82 } // hunters suppress repop slightly
         if Double.random(in: 0...1, using: &rng) < rate * Double(dt) {
             spawnEdgeBCell()
         }
@@ -1295,6 +1318,16 @@ public final class Simulation: @unchecked Sendable {
                     life: Float.random(in: 18...32, using: &rng)
                 )
             )
+        }
+    }
+
+    private func motif(for entity: Entity) -> Float {
+        switch entity.kind {
+        case .lnp: return entity.isTargeted ? 1.5 : 1 // hex / pointed hex
+        case .bCell: return entity.isBossAnchor ? 2.5 : 2 // spikes
+        case .carT: return entity.isExVivo ? 5 : 3 // ring vs chevron
+        case .powerUp: return 4 // diamond
+        case .spark: return 0
         }
     }
 

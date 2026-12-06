@@ -87,33 +87,36 @@ public struct CampaignLevel: Sendable, Equatable, Identifiable {
         let within = Double(l) / 3.0
         let boss: Double = l == 3 ? 1.15 : 1.0
 
-        let startingBCells = Int((36 + progress * 90 + within * 10) * boss)
-        let startingMRNA = min(700, 500 + progress * 160 + (l == 0 ? 40 : 0))
-        let maxMRNA = min(700, 600 + progress * 100)
-        var repop = (0.30 + progress * 1.05 + within * 0.14) * boss
-        var tmcc = (0.38 + progress * 0.95 + within * 0.12) * boss
-        let timeLimit = max(80, 130 - progress * 42 - within * 6 - (l == 3 ? 4 : 0))
-        let pulsePeriod = max(3.8, 8.2 - progress * 3.4 - within * 0.5)
-        let pulseDuration = max(1.35, 3.6 - progress * 1.8 - within * 0.28)
-        let surgePeriod = max(11, 42 - progress * 26 - within * 3.5)
+        // Approachable early curve: fewer B-cells / slower repop in W1–W2, ramps into LN/Tier B.
+        let startingBCells = Int((22 + progress * 78 + within * 8) * boss)
+        let startingMRNA = min(700, 520 + progress * 150 + (l == 0 ? 50 : 0))
+        let maxMRNA = min(700, 620 + progress * 90)
+        var repop = (0.14 + progress * 0.78 + within * 0.10) * boss
+        var tmcc = (0.28 + progress * 0.85 + within * 0.10) * boss
+        let timeLimit = max(95, 150 - progress * 40 - within * 5 - (l == 3 ? 4 : 0))
+        let pulsePeriod = max(4.0, 8.5 - progress * 3.2 - within * 0.45)
+        let pulseDuration = max(1.55, 3.9 - progress * 1.7 - within * 0.25)
+        let surgePeriod = max(14, 48 - progress * 26 - within * 3.0)
 
         // Dose caps: Blood high → LN tighter → bosses tighter → Tier B brutal
-        var doseCap = 420.0 - progress * 140 - within * 20
-        if l == 3 { doseCap -= 40 }
-        if tier >= 1 { doseCap *= 0.78 }
-        // World-specific anchors from plan
+        var doseCap = 480.0 - progress * 160 - within * 18
+        if l == 3 { doseCap -= 30 }
+        if tier >= 1 { doseCap *= 0.82 }
         switch w {
-        case 0: doseCap = max(doseCap, 400)
-        case 2: doseCap = min(doseCap, 380)
-        case 4: doseCap = min(doseCap, 320)
-        case 7: doseCap = min(doseCap, 270)
-        case 8: doseCap = min(doseCap, 240) // Window Narrows
-        case 9: doseCap = min(doseCap, 260)
-        case 10: doseCap = min(doseCap, 250)
-        case 11: doseCap = min(doseCap, 220)
+        case 0: doseCap = max(doseCap, 460) // W1 generous
+        case 1: doseCap = max(doseCap, 420)
+        case 2: doseCap = min(max(doseCap, 360), 400)
+        case 4: doseCap = min(doseCap, 340)
+        case 7: doseCap = min(doseCap, 290)
+        case 8: doseCap = min(doseCap, 260)
+        case 9: doseCap = min(doseCap, 270)
+        case 10: doseCap = min(doseCap, 255)
+        case 11: doseCap = min(doseCap, 230)
         default: break
         }
-        doseCap = max(180, doseCap)
+        doseCap = max(200, doseCap)
+        if w == 0 { repop *= 0.55; tmcc *= 0.75 } // Quiet Marrow — teach window/cap
+        if w == 1 { repop *= 0.78 }
 
         // Unlocks by world
         var doses: [DoseType] = [.standardLNP]

@@ -150,6 +150,6 @@ final class SimulationTests: XCTestCase {
         sim.setDose(80)
         XCTAssertTrue(sim.deploy())
         XCTAssertGreaterThan(sim.state.therapeuticWindow, before)
-        XCTAssertGreaterThan(sim.state.crsLevel, 0)
+        XCTAssertGreaterThan(sim.state.crsLevel + sim.state.crsPending, 0)
     }
 }

@@ -92,13 +92,23 @@ public struct RenderSprite: Sendable, Equatable {
     public var color: SIMD4<Float>
     public var kind: Float
     public var energy: Float
+    /// Motif id for Metal silhouettes: 0 disc, 1 hex LNP, 2 spike B, 3 chevron CAR, 4 diamond power, 5 ex-vivo ring.
+    public var motif: Float
 
-    public init(position: SIMD2<Float>, radius: Float, color: SIMD4<Float>, kind: Float, energy: Float) {
+    public init(
+        position: SIMD2<Float>,
+        radius: Float,
+        color: SIMD4<Float>,
+        kind: Float,
+        energy: Float,
+        motif: Float = 0
+    ) {
         self.position = position
         self.radius = radius
         self.color = color
         self.kind = kind
         self.energy = energy
+        self.motif = motif
     }
 }
 

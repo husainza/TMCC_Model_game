@@ -64,6 +64,8 @@ public struct SimState: Sendable, Equatable {
     public var doseSpent: Double
     public var therapeuticWindow: Double
     public var crsLevel: Double
+    /// Queued CRS that drains into `crsLevel` over time (progressive feel).
+    public var crsPending: Double
     public var timeInWindow: Double
     public var timeTracked: Double
     public var underTelegraphSeconds: Double
@@ -140,6 +142,7 @@ public struct SimState: Sendable, Equatable {
         doseSpent: Double = 0,
         therapeuticWindow: Double = 0.25,
         crsLevel: Double = 0,
+        crsPending: Double = 0,
         timeInWindow: Double = 0,
         timeTracked: Double = 0,
         underTelegraphSeconds: Double = 0,
@@ -213,6 +216,7 @@ public struct SimState: Sendable, Equatable {
         self.doseSpent = doseSpent
         self.therapeuticWindow = therapeuticWindow
         self.crsLevel = crsLevel
+        self.crsPending = crsPending
         self.timeInWindow = timeInWindow
         self.timeTracked = timeTracked
         self.underTelegraphSeconds = underTelegraphSeconds

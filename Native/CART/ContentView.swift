@@ -16,74 +16,69 @@ struct ContentView: View {
     private let roseCRS = Color(red: 0.95, green: 0.35, blue: 0.45)
 
     var body: some View {
-        GeometryReader { geo in
-            let inset = geo.safeAreaInsets
-            ZStack {
-                MetalBattleHost(snapshot: session.snapshot)
-                    .ignoresSafeArea()
+        ZStack {
+            // Full-bleed playfield only — HUD/overlays stay inside the safe area (Dynamic Island).
+            MetalBattleHost(snapshot: session.snapshot)
+                .ignoresSafeArea()
 
-                VStack(spacing: 0) {
-                    compactChrome
-                    objectiveChip
-                        .padding(.top, 6)
-                    Color.clear
-                        .contentShape(Rectangle())
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .onTapGesture {
-                            guard !session.showBoarding || session.boardingBeat.requiresDeploy
-                                    || session.boardingBeat == .hunt
-                                    || session.boardingBeat == .winDemo else { return }
-                            guard !session.showSettings, !session.showCampaignMap, !session.showLoadout else { return }
-                            session.deploy()
-                        }
-                    if let juice = session.juiceFlash {
-                        Text(juice)
-                            .font(.system(size: 22, weight: .black, design: .rounded))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 6)
-                            .background(Color.black.opacity(0.45), in: Capsule())
-                            .transition(.scale.combined(with: .opacity))
-                            .padding(.bottom, 8)
-                            .allowsHitTesting(false)
+            VStack(spacing: 0) {
+                compactChrome
+                objectiveChip
+                    .padding(.top, 6)
+                Color.clear
+                    .contentShape(Rectangle())
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .onTapGesture {
+                        guard !session.showBoarding || session.boardingBeat.requiresDeploy
+                                || session.boardingBeat == .hunt
+                                || session.boardingBeat == .winDemo else { return }
+                        guard !session.showSettings, !session.showCampaignMap, !session.showLoadout else { return }
+                        session.deploy()
                     }
-                    if let power = session.state.activePowerUp, session.state.powerUpTimeRemaining > 0.2 {
-                        Text(power.title)
-                            .font(.caption2.weight(.bold))
-                            .foregroundStyle(peachOrb)
-                            .padding(.bottom, 4)
-                            .allowsHitTesting(false)
-                    }
-                    compactControls
+                if let juice = session.juiceFlash {
+                    Text(juice)
+                        .font(.system(size: 22, weight: .black, design: .rounded))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 6)
+                        .background(Color.black.opacity(0.45), in: Capsule())
+                        .transition(.scale.combined(with: .opacity))
+                        .padding(.bottom, 8)
+                        .allowsHitTesting(false)
                 }
-                .padding(.horizontal, 14)
-                .padding(.top, max(8, inset.top + 2))
-                .padding(.bottom, max(8, inset.bottom + 2))
-
-                if session.showBoarding { boardingOverlay }
-                if session.showSettings { settingsOverlay }
-                if session.showCampaignMap { campaignMapOverlay }
-                if session.showLoadout { loadoutOverlay }
-                if session.showTargetedUnlock { targetedUnlockOverlay }
-                if session.showExVivoUnlock { exVivoUnlockOverlay }
-                if session.showTierBUnlock { tierBUnlockOverlay }
-                if session.state.phase == .won || session.state.phase == .lost, !session.showBoarding, !session.showLoadout {
-                    endOverlay
+                if let power = session.state.activePowerUp, session.state.powerUpTimeRemaining > 0.2 {
+                    Label(power.title, systemImage: powerIcon(power))
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(peachOrb)
+                        .padding(.bottom, 4)
+                        .allowsHitTesting(false)
                 }
-                if session.state.isPaused,
-                   !session.showBoarding,
-                   !session.showSettings,
-                   !session.showCampaignMap,
-                   !session.showLoadout,
-                   session.state.phase != .won,
-                   session.state.phase != .lost {
-                    pauseOverlay
-                }
+                compactControls
             }
-            .frame(width: geo.size.width, height: geo.size.height)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+
+            if session.showBoarding { boardingOverlay }
+            if session.showSettings { settingsOverlay }
+            if session.showCampaignMap { campaignMapOverlay }
+            if session.showLoadout { loadoutOverlay }
+            if session.showTargetedUnlock { targetedUnlockOverlay }
+            if session.showExVivoUnlock { exVivoUnlockOverlay }
+            if session.showTierBUnlock { tierBUnlockOverlay }
+            if session.state.phase == .won || session.state.phase == .lost, !session.showBoarding, !session.showLoadout {
+                endOverlay
+            }
+            if session.state.isPaused,
+               !session.showBoarding,
+               !session.showSettings,
+               !session.showCampaignMap,
+               !session.showLoadout,
+               session.state.phase != .won,
+               session.state.phase != .lost {
+                pauseOverlay
+            }
         }
-        .background(Color.black)
-        .ignoresSafeArea()
+        .background(Color.black.ignoresSafeArea())
         .preferredColorScheme(.dark)
         .onAppear {
             session.start()
@@ -118,7 +113,7 @@ struct ContentView: View {
                 .background(Color.black.opacity(0.45), in: Capsule())
 
             if session.state.isWorldBoss {
-                Text("BOSS")
+                Label("BOSS", systemImage: "flame.fill")
                     .font(.system(size: 10, weight: .black))
                     .foregroundStyle(.black)
                     .padding(.horizontal, 7)
@@ -128,13 +123,15 @@ struct ContentView: View {
 
             Spacer(minLength: 0)
 
+            Image(systemName: "timer")
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(session.state.timeRemaining < 20 ? orangeOrb : .white.opacity(0.7))
             Text(timeString(session.state.timeRemaining))
                 .font(.system(size: 15, weight: .bold, design: .rounded).monospacedDigit())
                 .foregroundStyle(session.state.timeRemaining < 20 ? orangeOrb : .white)
 
-            windowPip
+            windowMeter
 
-            // Pulse ring
             ZStack {
                 Circle()
                     .stroke(Color.white.opacity(0.15), lineWidth: 3)
@@ -147,6 +144,9 @@ struct ContentView: View {
                         .frame(width: 22, height: 22)
                         .shadow(color: .green.opacity(0.7), radius: 4)
                 }
+                Image(systemName: "waveform.path.ecg")
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundStyle(session.state.pulseActive ? greenOrb : .white.opacity(0.35))
             }
 
             Button(action: session.togglePause) {
@@ -170,66 +170,132 @@ struct ContentView: View {
         }
     }
 
-    /// Cool◀︎◆▶︎warm bipolar pip — no “THERAPEUTIC WINDOW” label in combat.
-    private var windowPip: some View {
+    /// Therapeutic window: cool ◀︎ safe band ▶︎ warm, with target icon.
+    private var windowMeter: some View {
         let w = session.state.therapeuticWindow
-        return ZStack {
-            Capsule()
-                .fill(
-                    LinearGradient(
-                        colors: [
-                            Color(red: 0.35, green: 0.55, blue: 0.85),
-                            Color.white.opacity(0.35),
-                            roseCRS
-                        ],
-                        startPoint: .leading,
-                        endPoint: .trailing
+        let band = session.state.windowBand
+        let needle = Color.white
+        return HStack(spacing: 4) {
+            Image(systemName: "scope")
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(band == .inWindow ? cyanOrb : (band == .over ? roseCRS : Color(red: 0.45, green: 0.65, blue: 1)))
+            ZStack {
+                Capsule()
+                    .fill(
+                        LinearGradient(
+                            colors: [
+                                Color(red: 0.35, green: 0.55, blue: 0.85),
+                                Color(red: 0.35, green: 0.85, blue: 0.75),
+                                roseCRS
+                            ],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
                     )
-                )
-                .frame(width: 44, height: 8)
-                .opacity(0.55)
-            Circle()
-                .fill(Color.white)
-                .frame(width: 9, height: 9)
-                .shadow(color: .white.opacity(0.6), radius: 3)
-                .offset(x: CGFloat((w - 0.5) * 34))
+                    .frame(width: 52, height: 10)
+                    .opacity(0.7)
+                // Safe band markers
+                RoundedRectangle(cornerRadius: 1)
+                    .fill(Color.white.opacity(0.55))
+                    .frame(width: 1.5, height: 12)
+                    .offset(x: -8)
+                RoundedRectangle(cornerRadius: 1)
+                    .fill(Color.white.opacity(0.55))
+                    .frame(width: 1.5, height: 12)
+                    .offset(x: 10)
+                Capsule()
+                    .fill(needle)
+                    .frame(width: 4, height: 14)
+                    .shadow(color: .white.opacity(0.7), radius: 2)
+                    .offset(x: CGFloat((w - 0.5) * 40))
+            }
+            .frame(width: 56, height: 16)
         }
-        .frame(width: 48, height: 16)
-        .accessibilityLabel("Window")
+        .accessibilityLabel("Therapeutic window")
     }
 
     private var objectiveChip: some View {
-        HStack(spacing: 8) {
-            Circle().fill(redOrb).frame(width: 8, height: 8)
-            Text("Clear B-cells")
-                .font(.caption.weight(.bold))
-                .foregroundStyle(.white.opacity(0.85))
+        HStack(spacing: 10) {
+            Image(systemName: "allergens")
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(redOrb)
             Text("\(session.state.bCellCount)")
                 .font(.caption.monospacedDigit().weight(.heavy))
                 .foregroundStyle(redOrb)
 
-            // Dual strip TMCC | CRS in one footprint
-            dualStrip
+            crsMeter
+
+            Image(systemName: "thermometer.medium")
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(orangeOrb.opacity(0.85))
+            ProgressView(value: min(1, session.state.tmccLevel / 1.2))
+                .tint(orangeOrb)
+                .frame(width: 36)
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .background(Color.black.opacity(0.4), in: Capsule())
+        .padding(.vertical, 7)
+        .background(Color.black.opacity(0.45), in: Capsule())
         .opacity(session.showBoarding && session.boardingBeat == .brand ? 0 : 1)
     }
 
-    private var dualStrip: some View {
-        ZStack(alignment: .leading) {
-            Capsule().fill(Color.white.opacity(0.12)).frame(width: 56, height: 6)
-            Capsule()
-                .fill(orangeOrb.opacity(0.85))
-                .frame(width: 56 * min(1, session.state.tmccLevel / 1.2), height: 6)
-            Capsule()
-                .fill(roseCRS.opacity(0.9))
-                .frame(width: 56 * min(1, session.state.crsLevel / 100), height: 3)
-                .offset(y: 4)
+    /// CRS meter with calm / warm / hot zones + heartbeat icon.
+    private var crsMeter: some View {
+        let crs = session.state.crsLevel
+        let pending = session.state.crsPending
+        let fill = min(1, crs / 100)
+        let pendingFill = min(1, (crs + pending) / 100)
+        let tint: Color = {
+            switch session.state.crsBand {
+            case .calm: return Color(red: 0.45, green: 0.85, blue: 0.7)
+            case .warm: return Color(red: 1.0, green: 0.7, blue: 0.35)
+            case .hot, .collapse: return roseCRS
+            }
+        }()
+        return HStack(spacing: 4) {
+            Image(systemName: session.state.crsBand == .hot || session.state.crsBand == .collapse
+                  ? "heart.fill" : "heart")
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(tint)
+                .opacity(session.state.crsBand == .hot || session.state.crsBand == .collapse ? 1 : 0.9)
+                .scaleEffect(session.state.crsBand == .hot || session.state.crsBand == .collapse ? 1.12 : 1)
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(Color.white.opacity(0.12))
+                    .frame(width: 64, height: 10)
+                // Zone ticks: 30 / 60 / 86
+                HStack(spacing: 0) {
+                    Color.clear.frame(width: 64 * 0.30)
+                    Rectangle().fill(Color.white.opacity(0.25)).frame(width: 1, height: 10)
+                    Color.clear.frame(width: 64 * 0.30)
+                    Rectangle().fill(Color.white.opacity(0.35)).frame(width: 1, height: 10)
+                    Spacer(minLength: 0)
+                }
+                .frame(width: 64, height: 10)
+                Capsule()
+                    .fill(tint.opacity(0.35))
+                    .frame(width: 64 * pendingFill, height: 10)
+                Capsule()
+                    .fill(tint)
+                    .frame(width: max(2, 64 * fill), height: 10)
+                    .animation(.easeOut(duration: 0.2), value: crs)
+            }
+            .frame(width: 64, height: 10)
         }
-        .frame(width: 56, height: 10)
-        .accessibilityLabel("TMCC and CRS")
+        .accessibilityLabel("CRS")
+    }
+
+    private func powerIcon(_ id: PowerUpID) -> String {
+        switch id {
+        case .pulseStretch: return "circle.dashed"
+        case .mrnaSiphon: return "drop.fill"
+        case .tmccShade: return "cloud.fog.fill"
+        case .overexpress: return "bolt.heart.fill"
+        case .focusBeacon: return "location.north.fill"
+        case .steroidPremed: return "cross.case.fill"
+        case .ivFluids: return "humidity.fill"
+        case .bridgeVial: return "capsule.fill"
+        case .clutchChrono: return "clock.arrow.circlepath"
+        }
     }
 
     private var compactControls: some View {
@@ -252,36 +318,41 @@ struct ContentView: View {
                     HStack(spacing: 8) {
                         ForEach(session.state.availableDoses, id: \.self) { type in
                             Button { session.setDoseType(type) } label: {
-                                Circle()
-                                    .fill(doseOrbColor(type))
-                                    .frame(width: session.state.doseType == type ? 26 : 20,
-                                           height: session.state.doseType == type ? 26 : 20)
-                                    .overlay {
-                                        if session.state.doseType == type {
-                                            Circle().stroke(Color.white.opacity(0.85), lineWidth: 2)
-                                        }
+                                ZStack {
+                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                        .fill(doseOrbColor(type))
+                                        .frame(width: session.state.doseType == type ? 28 : 22,
+                                               height: session.state.doseType == type ? 28 : 22)
+                                    Image(systemName: chassisIcon(type))
+                                        .font(.system(size: session.state.doseType == type ? 12 : 10, weight: .bold))
+                                        .foregroundStyle(.black.opacity(0.75))
+                                }
+                                .overlay {
+                                    if session.state.doseType == type {
+                                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                            .stroke(Color.white.opacity(0.9), lineWidth: 2)
+                                            .frame(width: 28, height: 28)
                                     }
+                                }
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel(type.title)
                         }
                     }
                 } else {
-                    // Ex vivo vial pips
-                    HStack(spacing: 3) {
-                        ForEach(0..<min(8, max(1, session.state.vialPips)), id: \.self) { _ in
-                            ZStack {
-                                Circle().fill(cyanOrb).frame(width: 12, height: 12)
-                                Circle().fill(Color.white).frame(width: 4, height: 4)
-                            }
+                    HStack(spacing: 4) {
+                        Image(systemName: "capsule.portrait.fill")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(cyanOrb)
+                        ForEach(0..<min(6, max(1, session.state.vialPips)), id: \.self) { _ in
+                            Capsule()
+                                .fill(cyanOrb)
+                                .frame(width: 7, height: 14)
+                                .overlay(Capsule().stroke(Color.white.opacity(0.7), lineWidth: 1))
                         }
-                        Text("vials")
-                            .font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(.white.opacity(0.5))
                     }
                 }
 
-                // Cap arc + resource
                 ZStack {
                     Circle()
                         .stroke(Color.white.opacity(0.15), lineWidth: 3)
@@ -294,11 +365,9 @@ struct ContentView: View {
                         )
                         .rotationEffect(.degrees(-90))
                         .frame(width: 28, height: 28)
-                    if session.state.loadout.path == .inVivo {
-                        Circle()
-                            .fill(greenOrb.opacity(0.35))
-                            .frame(width: 14, height: 14)
-                    }
+                    Image(systemName: "syringe.fill")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(session.state.doseCapFractionRemaining < 0.2 ? roseCRS : greenOrb)
                 }
                 .accessibilityLabel("Dose cap")
 
@@ -361,6 +430,38 @@ struct ContentView: View {
         }
     }
 
+    private func chassisIcon(_ type: DoseType) -> String {
+        switch type {
+        case .standardLNP: return "hexagon.fill"
+        case .efficientLNP: return "bolt.horizontal.fill"
+        case .targetedLNP: return "scope"
+        case .stealthLNP: return "eye.slash.fill"
+        }
+    }
+
+    private func tissueIcon(_ t: TissueCompartment) -> String {
+        switch t {
+        case .blood: return "drop.fill"
+        case .spleen: return "leaf.fill"
+        case .lymphNodes: return "circle.grid.3x3.fill"
+        }
+    }
+
+    private func cargoIcon(_ c: mRNACargo) -> String {
+        switch c {
+        case .linear: return "line.diagonal"
+        case .modified: return "point.topleft.down.to.point.bottomright.curvepath.fill"
+        case .circular: return "circle.circle"
+        }
+    }
+
+    private func pathIcon(_ p: TherapyPath) -> String {
+        switch p {
+        case .inVivo: return "arrow.triangle.branch"
+        case .exVivo: return "capsule.portrait.fill"
+        }
+    }
+
     // MARK: - Loadout
 
     private var loadoutOverlay: some View {
@@ -390,7 +491,10 @@ struct ContentView: View {
                     .frame(height: 8)
 
                     groupLabel("Path")
-                    chipRow(level.availablePaths.map(\.title), selected: session.draftLoadout.path.title) { title in
+                    iconChipRow(
+                        level.availablePaths.map { ($0.title, pathIcon($0)) },
+                        selected: session.draftLoadout.path.title
+                    ) { title in
                         if let p = TherapyPath.allCases.first(where: { $0.title == title }),
                            level.forcedPath == nil {
                             session.draftLoadout.path = p
@@ -398,7 +502,10 @@ struct ContentView: View {
                     }
 
                     groupLabel("Tissue")
-                    chipRow(level.availableTissues.map(\.title), selected: session.draftLoadout.tissue.title) { title in
+                    iconChipRow(
+                        level.availableTissues.map { ($0.title, tissueIcon($0)) },
+                        selected: session.draftLoadout.tissue.title
+                    ) { title in
                         if let t = TissueCompartment.allCases.first(where: { $0.title == title }),
                            level.forcedTissue == nil {
                             session.draftLoadout.tissue = t
@@ -407,7 +514,10 @@ struct ContentView: View {
 
                     if session.draftLoadout.path == .inVivo {
                         groupLabel("Chassis")
-                        chipRow(level.availableDoses.map(\.shortTitle), selected: session.draftLoadout.chassis.shortTitle) { title in
+                        iconChipRow(
+                            level.availableDoses.map { ($0.shortTitle, chassisIcon($0)) },
+                            selected: session.draftLoadout.chassis.shortTitle
+                        ) { title in
                             if let d = level.availableDoses.first(where: { $0.shortTitle == title }) {
                                 session.draftLoadout.chassis = d
                             }
@@ -415,7 +525,10 @@ struct ContentView: View {
                     }
 
                     groupLabel("Potency")
-                    chipRow(level.availablePotencies.map(\.title), selected: session.draftLoadout.potency.title) { title in
+                    iconChipRow(
+                        level.availablePotencies.map { ($0.title, "burst.fill") },
+                        selected: session.draftLoadout.potency.title
+                    ) { title in
                         if let p = level.availablePotencies.first(where: { $0.title == title }) {
                             session.draftLoadout.potency = p
                         }
@@ -423,7 +536,10 @@ struct ContentView: View {
 
                     groupLabel("Cargo")
                     VStack(alignment: .leading, spacing: 6) {
-                        chipRow(level.availableCargos.map(\.title), selected: session.draftLoadout.cargo.title) { title in
+                        iconChipRow(
+                            level.availableCargos.map { ($0.title, cargoIcon($0)) },
+                            selected: session.draftLoadout.cargo.title
+                        ) { title in
                             if let c = level.availableCargos.first(where: { $0.title == title }) {
                                 session.draftLoadout.cargo = c
                             }
@@ -453,14 +569,22 @@ struct ContentView: View {
     }
 
     private func chipRow(_ titles: [String], selected: String, onPick: @escaping (String) -> Void) -> some View {
+        iconChipRow(titles.map { ($0, "circle.fill") }, selected: selected, onPick: onPick)
+    }
+
+    private func iconChipRow(
+        _ items: [(String, String)],
+        selected: String,
+        onPick: @escaping (String) -> Void
+    ) -> some View {
         HStack(spacing: 8) {
-            ForEach(titles, id: \.self) { title in
+            ForEach(items, id: \.0) { title, icon in
                 Button {
                     onPick(title)
                 } label: {
-                    Text(title)
+                    Label(title, systemImage: icon)
                         .font(.caption.weight(.bold))
-                        .foregroundStyle(title == selected ? .black : .white.opacity(0.8))
+                        .foregroundStyle(title == selected ? .black : .white.opacity(0.85))
                         .padding(.horizontal, 10)
                         .padding(.vertical, 7)
                         .background(title == selected ? cyanOrb : Color.white.opacity(0.12), in: Capsule())
@@ -487,10 +611,10 @@ struct ContentView: View {
 
                 if session.boardingBeat == .brand || session.boardingBeat == .mapIntro {
                     HStack(spacing: 14) {
-                        legendDot(redOrb, "B")
-                        legendDot(greenOrb, "LNP")
-                        legendDot(orangeOrb, "T-LNP")
-                        legendDot(cyanOrb, "CAR-T")
+                        legendIcon(redOrb, "allergens", "B")
+                        legendIcon(greenOrb, "hexagon.fill", "LNP")
+                        legendIcon(orangeOrb, "scope", "T-LNP")
+                        legendIcon(cyanOrb, "shield.lefthalf.filled", "CAR-T")
                     }
                 }
 
@@ -542,8 +666,20 @@ struct ContentView: View {
     }
 
     private func legendDot(_ color: Color, _ label: String) -> some View {
+        legendIcon(color, "circle.fill", label)
+    }
+
+    private func legendIcon(_ color: Color, _ icon: String, _ label: String) -> some View {
         VStack(spacing: 5) {
-            Circle().fill(color).frame(width: 18, height: 18).shadow(color: color.opacity(0.6), radius: 6)
+            ZStack {
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .fill(color)
+                    .frame(width: 22, height: 22)
+                    .shadow(color: color.opacity(0.6), radius: 6)
+                Image(systemName: icon)
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(.black.opacity(0.75))
+            }
             Text(label).font(.caption2.weight(.bold)).foregroundStyle(.white.opacity(0.7))
         }
     }
