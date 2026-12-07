@@ -12,6 +12,8 @@
 		A10000000000000000000003 /* BattleSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000003 /* BattleSession.swift */; };
 		A10000000000000000000004 /* InputRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000004 /* InputRouter.swift */; };
 		A1000000000000000000000A /* GameAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000A /* GameAudio.swift */; };
+		A1000000000000000000000B /* ResearchSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000B /* ResearchSession.swift */; };
+		A1000000000000000000000C /* ResearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000C /* ResearchView.swift */; };
 		A10000000000000000000005 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000005 /* Assets.xcassets */; };
 		A10000000000000000000006 /* TMCCSim in Frameworks */ = {isa = PBXBuildFile; productRef = A50000000000000000000001 /* TMCCSim */; };
 		A10000000000000000000007 /* TMCCMetal in Frameworks */ = {isa = PBXBuildFile; productRef = A50000000000000000000002 /* TMCCMetal */; };
@@ -25,6 +27,8 @@
 		A20000000000000000000003 /* BattleSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BattleSession.swift; sourceTree = "<group>"; };
 		A20000000000000000000004 /* InputRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InputRouter.swift; sourceTree = "<group>"; };
 		A2000000000000000000000A /* GameAudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameAudio.swift; sourceTree = "<group>"; };
+		A2000000000000000000000B /* ResearchSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResearchSession.swift; sourceTree = "<group>"; };
+		A2000000000000000000000C /* ResearchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResearchView.swift; sourceTree = "<group>"; };
 		A20000000000000000000005 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A20000000000000000000006 /* CART.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = CART.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A20000000000000000000007 /* CART.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = CART.entitlements; sourceTree = "<group>"; };
@@ -64,6 +68,7 @@
 				A40000000000000000000003 /* Battle */,
 				A40000000000000000000004 /* Input */,
 				A40000000000000000000007 /* Audio */,
+				A40000000000000000000008 /* Research */,
 				A20000000000000000000005 /* Assets.xcassets */,
 				A20000000000000000000007 /* CART.entitlements */,
 			);
@@ -84,6 +89,15 @@
 				A2000000000000000000000A /* GameAudio.swift */,
 			);
 			path = Audio;
+			sourceTree = "<group>";
+		};
+		A40000000000000000000008 /* Research */ = {
+			isa = PBXGroup;
+			children = (
+				A2000000000000000000000B /* ResearchSession.swift */,
+				A2000000000000000000000C /* ResearchView.swift */,
+			);
+			path = Research;
 			sourceTree = "<group>";
 		};
 		A40000000000000000000004 /* Input */ = {
@@ -191,6 +205,8 @@
 				A10000000000000000000001 /* CARTApp.swift in Sources */,
 				A10000000000000000000002 /* ContentView.swift in Sources */,
 				A10000000000000000000003 /* BattleSession.swift in Sources */,
+				A1000000000000000000000B /* ResearchSession.swift in Sources */,
+				A1000000000000000000000C /* ResearchView.swift in Sources */,
 				A10000000000000000000004 /* InputRouter.swift in Sources */,
 				A1000000000000000000000A /* GameAudio.swift in Sources */,
 			);
@@ -244,7 +260,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = CART/CART.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 9;
+				CURRENT_PROJECT_VERSION = 10;
 				DEVELOPMENT_TEAM = CRWGC6URDR;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -286,7 +302,7 @@
 				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = CART/CART.entitlements;
 				"CODE_SIGN_IDENTITY[sdk=iphoneos*]" = "Apple Distribution";
 				CODE_SIGN_STYLE = Manual;
-				CURRENT_PROJECT_VERSION = 9;
+				CURRENT_PROJECT_VERSION = 10;
 				DEVELOPMENT_TEAM = CRWGC6URDR;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;

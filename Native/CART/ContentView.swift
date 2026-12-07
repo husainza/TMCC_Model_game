@@ -5,7 +5,8 @@ import TMCCMetal
 import UIKit
 #endif
 
-struct ContentView: View {
+/// Metal assay viewport (formerly the arcade root) — experiments play out here.
+struct BattleView: View {
     @StateObject private var session = BattleSession()
 
     private let redOrb = Color(red: 0.98, green: 0.18, blue: 0.32)
@@ -1091,5 +1092,5 @@ struct ContentView: View {
 }
 
 #Preview {
-    ContentView()
+    BattleView()
 }
