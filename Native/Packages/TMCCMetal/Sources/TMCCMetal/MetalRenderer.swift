@@ -12,6 +12,8 @@ private struct FrameUniforms {
     var tmcc: Float
     var shake: Float
     var time: Float
+    var windowLevel: Float
+    var crsLevel: Float
     var pad: Float
 }
 
@@ -117,6 +119,8 @@ public final class MetalRenderer: NSObject, MTKViewDelegate {
             tmcc: snapshot.tmccLevel,
             shake: snapshot.shake,
             time: Float(CACurrentMediaTime() - startTime),
+            windowLevel: snapshot.windowLevel,
+            crsLevel: snapshot.crsLevel,
             pad: 0
         )
 
@@ -135,7 +139,7 @@ public final class MetalRenderer: NSObject, MTKViewDelegate {
                     kind: $0.kind,
                     color: $0.color,
                     energy: $0.energy,
-                    pad0: 0, pad1: 0, pad2: 0
+                    pad0: $0.motif, pad1: 0, pad2: 0
                 )
             }
             let byteCount = MemoryLayout<SpriteInstanceGPU>.stride * gpu.count
